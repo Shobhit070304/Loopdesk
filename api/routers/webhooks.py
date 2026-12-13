@@ -85,6 +85,13 @@ async def handle_inbound_webhook(webhook_token: str, request: Request):
                 """, wf["id"], json.dumps({"event_text": "HMAC signature verification failed.", "raw_preview": raw_body[:500].decode("utf-8", errors="replace")}), json.dumps({"error": "Cryptographic signature mismatch. Please check your HMAC signing secret.", "decision": "REJECT", "reasoning": "Signature mismatch."}))
                 raise HTTPException(status_code=401, detail="Invalid webhook signature")
 
+        if wf.get("require_webhook_signature") and not supplied_secret and not supplied_sig:
+            await conn.execute("""
+                INSERT INTO workflow_executions (workflow_id, trigger_payload, decision_output, status, source)
+                VALUES ($1, $2::jsonb, $3::jsonb, 'webhook_signature_failed', 'inbound_webhook')
+            """, wf["id"], json.dumps({"event_text": "Unsigned webhook request rejected.", "raw_preview": raw_body[:500].decode("utf-8", errors="replace")}), json.dumps({"error": "Missing X-Loopdesk-Secret or X-Loopdesk-Signature header.", "decision": "REJECT", "reasoning": "Workflow requires signed inbound webhooks."}))
+            raise HTTPException(status_code=401, detail="Webhook signature or secret header is required for this workflow.")
+
         # Parse body
         try:
             payload = json.loads(raw_body.decode("utf-8")) if raw_body else {}

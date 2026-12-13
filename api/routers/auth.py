@@ -1,14 +1,38 @@
 import os
 import time
+import secrets
+from datetime import datetime, timezone
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 from core.config import AUTH_SECRET, GOOGLE_CLIENT_ID
-from core.security import verify_token_claims, create_session_token
+from core.security import (
+    create_session_token,
+    hash_password,
+    user_sub as get_user_sub,
+    verify_password,
+    verify_token_claims,
+)
 
 router = APIRouter(tags=["Authentication"])
 
+
 class GoogleTokenRequest(BaseModel):
     id_token: str = Field(..., min_length=50, max_length=10_000)
+
+
+class RegisterRequest(BaseModel):
+    email: str = Field(..., min_length=5, max_length=255)
+    password: str = Field(..., min_length=8, max_length=128)
+    name: str = Field(..., min_length=2, max_length=100)
+
+
+class LoginRequest(BaseModel):
+    email: str = Field(..., min_length=5, max_length=255)
+    password: str = Field(..., min_length=1, max_length=128)
+
+
+class ProfileUpdateRequest(BaseModel):
+    name: str = Field(..., min_length=2, max_length=100)
 
 
 @router.get("/health")
@@ -27,6 +51,80 @@ async def readiness(request: Request):
     except Exception as e:
         raise HTTPException(status_code=503, detail=f"Database readiness probe failed: {e}")
     return {"status": "ready"}
+
+
+@router.post("/auth/register")
+async def register_email_user(request: Request, body: RegisterRequest):
+    auth_secret = os.getenv("AUTH_SECRET") or AUTH_SECRET
+    if not auth_secret or len(auth_secret) < 32:
+        raise HTTPException(status_code=503, detail="Authentication secret is not configured.")
+
+    email = body.email.lower().strip()
+    if "@" not in email or "." not in email.split("@")[-1]:
+        raise HTTPException(status_code=422, detail="Please provide a valid email address.")
+    name = body.name.strip()
+    pw_hash = hash_password(body.password)
+    sub = f"usr_{secrets.token_hex(12)}"
+
+    async with request.app.state.pool.acquire() as conn:
+        existing = await conn.fetchrow("SELECT id FROM users WHERE email = $1", email)
+        if existing:
+            raise HTTPException(status_code=409, detail="An account with this email already exists. Please sign in.")
+        row = await conn.fetchrow(
+            """
+            INSERT INTO users (google_sub, user_sub, email, name, picture, password_hash, created_at, last_login_at)
+            VALUES (NULL, $1, $2, $3, '', $4, NOW(), NOW())
+            RETURNING id
+            """,
+            sub, email, name, pw_hash,
+        )
+
+    user_payload = {
+        "id": str(row["id"]),
+        "sub": sub,
+        "workspace_id": sub,
+        "email": email,
+        "name": name,
+    }
+    token = create_session_token(user_payload, secret=auth_secret)
+    return {"ok": True, "user": user_payload, "session_token": token}
+
+
+@router.post("/auth/login")
+async def login_email_user(request: Request, body: LoginRequest):
+    auth_secret = os.getenv("AUTH_SECRET") or AUTH_SECRET
+    if not auth_secret or len(auth_secret) < 32:
+        raise HTTPException(status_code=503, detail="Authentication secret is not configured.")
+
+    email = body.email.lower().strip()
+    async with request.app.state.pool.acquire() as conn:
+        row = await conn.fetchrow(
+            """
+            SELECT id, COALESCE(user_sub, google_sub) AS sub, email, name, picture, password_hash
+            FROM users
+            WHERE email = $1
+            """,
+            email,
+        )
+        if not row or not row["password_hash"] or not verify_password(body.password, row["password_hash"]):
+            raise HTTPException(status_code=401, detail="Invalid email or password.")
+
+        await conn.execute("UPDATE users SET last_login_at = NOW() WHERE id = $1", row["id"])
+        sub = str(row["sub"])
+        display_name = row["name"] or email.split("@")[0]
+
+    user_payload = {
+        "id": str(row["id"]),
+        "sub": sub,
+        "workspace_id": sub,
+        "email": email,
+        "name": display_name,
+    }
+    if row["picture"]:
+        user_payload["picture"] = row["picture"]
+
+    token = create_session_token(user_payload, secret=auth_secret)
+    return {"ok": True, "user": user_payload, "session_token": token}
 
 
 @router.post("/auth/google/verify")
@@ -60,23 +158,39 @@ async def verify_google_sign_in(request: Request, body: GoogleTokenRequest):
 
     try:
         async with request.app.state.pool.acquire() as conn:
-            existing_by_email = await conn.fetchrow("SELECT google_sub FROM users WHERE email = $1", email)
-            if existing_by_email and existing_by_email["google_sub"] != sub:
+            existing_by_email = await conn.fetchrow("SELECT id, google_sub, user_sub FROM users WHERE email = $1", email)
+            if existing_by_email and existing_by_email["google_sub"] and existing_by_email["google_sub"] != sub:
                 raise HTTPException(status_code=409, detail="This email is already linked to a different Google account.")
-            row = await conn.fetchrow(
-                """
-                INSERT INTO users (google_sub, email, name, picture, created_at, last_login_at)
-                VALUES ($1, $2, $3, $4, NOW(), NOW())
-                ON CONFLICT (google_sub) DO UPDATE SET
-                    email = EXCLUDED.email,
-                    name = COALESCE(NULLIF(EXCLUDED.name, ''), users.name),
-                    picture = COALESCE(NULLIF(EXCLUDED.picture, ''), users.picture),
-                    last_login_at = NOW()
-                RETURNING id, name, picture
-                """,
-                sub, email, name, picture
-            )
+            if existing_by_email and not existing_by_email["google_sub"]:
+                row = await conn.fetchrow(
+                    """
+                    UPDATE users
+                    SET google_sub = $1,
+                        name = COALESCE(NULLIF(name, ''), $2),
+                        picture = COALESCE(NULLIF($3, ''), picture),
+                        last_login_at = NOW()
+                    WHERE id = $4
+                    RETURNING id, COALESCE(user_sub, google_sub) AS effective_sub, name, picture
+                    """,
+                    sub, name, picture, existing_by_email["id"],
+                )
+            else:
+                row = await conn.fetchrow(
+                    """
+                    INSERT INTO users (google_sub, user_sub, email, name, picture, created_at, last_login_at)
+                    VALUES ($1, $1, $2, $3, $4, NOW(), NOW())
+                    ON CONFLICT (google_sub) DO UPDATE SET
+                        email = EXCLUDED.email,
+                        user_sub = COALESCE(users.user_sub, EXCLUDED.user_sub),
+                        name = COALESCE(NULLIF(EXCLUDED.name, ''), users.name),
+                        picture = COALESCE(NULLIF(EXCLUDED.picture, ''), users.picture),
+                        last_login_at = NOW()
+                    RETURNING id, COALESCE(user_sub, google_sub) AS effective_sub, name, picture
+                    """,
+                    sub, email, name, picture
+                )
             user_id = row["id"]
+            effective_sub = str(row["effective_sub"])
             display_name = row["name"] or name
             display_picture = row["picture"] or picture
     except HTTPException:
@@ -87,8 +201,8 @@ async def verify_google_sign_in(request: Request, body: GoogleTokenRequest):
 
     user_payload = {
         "id": str(user_id),
-        "sub": sub,
-        "workspace_id": sub,
+        "sub": effective_sub,
+        "workspace_id": effective_sub,
         "email": email,
         "name": display_name,
     }
@@ -101,3 +215,65 @@ async def verify_google_sign_in(request: Request, body: GoogleTokenRequest):
         "user": user_payload,
         "session_token": token,
     }
+
+
+@router.get("/auth/me")
+async def get_current_profile(request: Request):
+    claims = getattr(request.state, "user", None) or {}
+    return {"user": claims}
+
+
+@router.patch("/auth/me")
+async def update_current_profile(request: Request, body: ProfileUpdateRequest):
+    auth_secret = os.getenv("AUTH_SECRET") or AUTH_SECRET
+    claims = getattr(request.state, "user", None) or {}
+    sub = get_user_sub(request)
+    new_name = body.name.strip()
+
+    async with request.app.state.pool.acquire() as conn:
+        await conn.execute(
+            "UPDATE users SET name = $1 WHERE user_sub = $2 OR google_sub = $2",
+            new_name, sub,
+        )
+
+    updated_user = {
+        "id": claims.get("id") or sub,
+        "sub": sub,
+        "workspace_id": sub,
+        "email": claims.get("email"),
+        "name": new_name,
+    }
+    if claims.get("picture"):
+        updated_user["picture"] = claims["picture"]
+
+    token = create_session_token(updated_user, secret=auth_secret)
+    return {"ok": True, "user": updated_user, "session_token": token}
+
+
+@router.post("/auth/logout")
+async def logout_session(request: Request):
+    claims = getattr(request.state, "user", None) or {}
+    jti = claims.get("jti")
+    exp = int(claims.get("exp") or (time.time() + 86400))
+    if not jti:
+        return {"ok": True}
+
+    ttl = max(60, exp - int(time.time()))
+    if getattr(request.app.state, "redis", None):
+        try:
+            await request.app.state.redis.setex(f"revoked:{jti}", ttl, "1")
+        except Exception:
+            pass
+    try:
+        async with request.app.state.pool.acquire() as conn:
+            await conn.execute(
+                """
+                INSERT INTO revoked_sessions (jti, expires_at)
+                VALUES ($1, $2)
+                ON CONFLICT (jti) DO NOTHING
+                """,
+                jti, datetime.fromtimestamp(exp, tz=timezone.utc),
+            )
+    except Exception:
+        pass
+    return {"ok": True}
