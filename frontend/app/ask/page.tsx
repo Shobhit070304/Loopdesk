@@ -134,7 +134,7 @@ export default function AskPage() {
     setError("");
   }
 
-  async function sendMessage(value = prompt) {
+  async function sendMessage(value: string, now: number, generatedId: string) {
     const query = value.trim();
     if (!query || busy) return;
     if (query.length > 1000) {
@@ -142,11 +142,10 @@ export default function AskPage() {
       return;
     }
 
-    const now = Date.now();
     let conversationId = activeId;
 
     if (!conversationId) {
-      conversationId = `conv-${now}-${Math.random().toString(36).slice(2, 8)}`;
+      conversationId = generatedId;
       const title = query.slice(0, 48) + (query.length > 48 ? "…" : "");
       setConversations((current) => [{ id: conversationId!, title, messages: [{ role: "user", content: query }], updatedAt: now }, ...current]);
       setActiveId(conversationId);
@@ -230,8 +229,8 @@ export default function AskPage() {
           </div>
 
           <div className="copilot-sidebar-footer">
-            <span style={{ width: "6px", height: "6px", borderRadius: "50%", background: "#34d399", display: "inline-block" }} />
-            <span>RAG Grounding: 768-dim pgvector</span>
+            <span style={{ width: "6px", height: "6px", borderRadius: "50%", background: "#a3a3a3", display: "inline-block" }} />
+                <span>Answers use your knowledge base</span>
           </div>
         </aside>
 
@@ -240,19 +239,19 @@ export default function AskPage() {
           {messages.length === 0 ? (
             <div className="copilot-empty-state">
               <div className="copilot-welcome-badge">
-                <span style={{ width: "6px", height: "6px", borderRadius: "50%", background: "#6366f1" }} />
-                <span>POLICY COPILOT · ZERO HALLUCINATION</span>
+                <span style={{ width: "6px", height: "6px", borderRadius: "50%", background: "#d4d4d8" }} />
+                <span>POLICY COPILOT · GROUNDED IN YOUR DOCUMENTS</span>
               </div>
-              <h2 className="copilot-welcome-title">How can I assist your operations?</h2>
+              <h2 className="copilot-welcome-title">Ask your support knowledge</h2>
               <p className="copilot-welcome-desc">
-                Ask any question regarding your uploaded playbooks, customer terms, or warranty guidelines. Every answer is grounded directly in document passages.
+                Ask about your uploaded policies and playbooks. Loopdesk searches your knowledge and includes source references with its answers.
               </p>
 
               {/* Suggested Prompt Chips */}
               <div className="copilot-prompt-chips">
                 {SUGGESTED_PROMPTS.map((sample) => (
-                  <button key={sample} type="button" className="copilot-chip" onClick={() => void sendMessage(sample)}>
-                    <span>💬</span>
+                  <button key={sample} type="button" className="copilot-chip" onClick={() => void sendMessage(sample, Date.now(), crypto.randomUUID())}>
+                    <span aria-hidden="true">↳</span>
                     <span>{sample}</span>
                   </button>
                 ))}
@@ -281,7 +280,7 @@ export default function AskPage() {
                         <div className="copilot-citation-tags">
                           {message.sources.map((src, i) => (
                             <span key={i} className="copilot-citation-pill">
-                              📄 {src.filename} {src.chunk_id ? `(#${src.chunk_id})` : ""}
+                              {src.filename} {src.chunk_id ? `· passage ${src.chunk_id}` : ""}
                             </span>
                           ))}
                         </div>
@@ -320,7 +319,7 @@ export default function AskPage() {
                 <div className="copilot-message-row assistant">
                   <div className="copilot-avatar">LD</div>
                   <div className="copilot-message-bubble" style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-                    <span style={{ width: "14px", height: "14px", border: "2px solid rgba(99,102,241,0.2)", borderTopColor: "#6366f1", borderRadius: "50%", animation: "spin 0.7s linear infinite" }} />
+                    <span style={{ width: "14px", height: "14px", border: "2px solid var(--border-subtle)", borderTopColor: "var(--accent-primary)", borderRadius: "50%", animation: "spin 0.7s linear infinite" }} />
                     <span style={{ fontSize: "13px", color: "var(--text-secondary)" }}>Searching knowledge passages & formulating answer…</span>
                   </div>
                 </div>
@@ -337,7 +336,7 @@ export default function AskPage() {
               className="copilot-composer-box"
               onSubmit={(e) => {
                 e.preventDefault();
-                void sendMessage();
+                void sendMessage(prompt, Date.now(), crypto.randomUUID());
               }}
             >
               <textarea
@@ -349,7 +348,7 @@ export default function AskPage() {
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && !e.shiftKey) {
                     e.preventDefault();
-                    void sendMessage();
+                    void sendMessage(prompt, Date.now(), crypto.randomUUID());
                   }
                 }}
                 placeholder="Ask about policy exceptions, refund rules, warranty clauses…"
@@ -365,9 +364,9 @@ export default function AskPage() {
               </button>
             </form>
             <div className="copilot-footer-note">
-              <span>🔒 100% Policy Grounded</span>
+              <span>Grounded in your documents</span>
               <span>•</span>
-              <span>Dual-Tier Redis & pgvector Acceleration</span>
+              <span>Review cited sources with every answer</span>
             </div>
           </div>
         </main>
@@ -396,7 +395,7 @@ function MarkdownContent({ markdown }: { markdown: string }) {
       }
       index += 1;
       blocks.push(
-        <pre key={`code-${index}`} style={{ background: "#080910", padding: "12px 16px", borderRadius: "8px", overflowX: "auto", border: "1px solid var(--border-subtle)", fontSize: "12.5px" }}>
+        <pre key={`code-${index}`} style={{ background: "#151618", padding: "12px 16px", borderRadius: "8px", overflowX: "auto", border: "1px solid var(--border-subtle)", fontSize: "12.5px" }}>
           <code>{codeLines.join("\n")}</code>
         </pre>
       );
@@ -440,7 +439,7 @@ function renderInline(text: string): ReactNode[] {
       return <strong key={index} style={{ color: "#ffffff" }}>{part.slice(2, -2)}</strong>;
     }
     if (part.startsWith("`") && part.endsWith("`")) {
-      return <code key={index} style={{ background: "rgba(255,255,255,0.06)", padding: "2px 6px", borderRadius: "4px", color: "#a5b4fc", fontSize: "0.9em" }}>{part.slice(1, -1)}</code>;
+      return <code key={index} style={{ background: "rgba(255,255,255,0.06)", padding: "2px 6px", borderRadius: "4px", color: "#d4d4d8", fontSize: "0.9em" }}>{part.slice(1, -1)}</code>;
     }
     return part;
   });

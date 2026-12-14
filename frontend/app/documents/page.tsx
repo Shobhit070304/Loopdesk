@@ -5,6 +5,7 @@ import { DashboardLayout } from "../components";
 
 type UploadResult = { filename: string; message: string; chunks_count: number };
 type KnowledgeDocument = { id: string; filename: string; content_type: string; size_bytes: number | null; chunk_count: number; created_at: string | null };
+type Limits = { documents: number; file_size_bytes: number };
 
 function formatDetail(detail: unknown, fallback: string): string {
   if (typeof detail === "string") return detail;
@@ -21,6 +22,7 @@ export default function DocumentsPage() {
   const [error, setError] = useState("");
   const [result, setResult] = useState<UploadResult | null>(null);
   const [documents, setDocuments] = useState<KnowledgeDocument[]>([]);
+  const [limits, setLimits] = useState<Limits>({ documents: 5, file_size_bytes: 15 * 1024 * 1024 });
   const [loadingDocuments, setLoadingDocuments] = useState(true);
   const [removingId, setRemovingId] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState("");
@@ -30,7 +32,7 @@ export default function DocumentsPage() {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const nonLegacyDocs = documents.filter((item) => item.id !== "legacy");
-  const isLimitReached = nonLegacyDocs.length >= 5;
+  const isLimitReached = nonLegacyDocs.length >= limits.documents;
 
   const totalChunks = useMemo(
     () => documents.reduce((acc, doc) => acc + (doc.chunk_count || 0), 0),
@@ -48,10 +50,15 @@ export default function DocumentsPage() {
   const loadDocuments = useCallback(async () => {
     setLoadingDocuments(true);
     try {
-      const response = await fetch("/api/backend/documents?limit=100");
-      const data = await response.json();
-      if (!response.ok) throw new Error(formatDetail(data.detail, "Could not load your documents."));
+      const [documentsResponse, usageResponse] = await Promise.all([
+        fetch("/api/backend/documents?limit=100"),
+        fetch("/api/backend/account/usage", { cache: "no-store" }),
+      ]);
+      const [data, usage] = await Promise.all([documentsResponse.json(), usageResponse.json()]);
+      if (!documentsResponse.ok) throw new Error(formatDetail(data.detail, "Could not load your documents."));
+      if (!usageResponse.ok) throw new Error(formatDetail(usage.detail, "Could not load your account limits."));
       setDocuments(data.documents || []);
+      setLimits({ documents: usage.limits.documents, file_size_bytes: usage.limits.file_size_bytes });
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not load your documents.");
     } finally {
@@ -64,11 +71,11 @@ export default function DocumentsPage() {
   async function upload() {
     if (!file || busy) return;
     if (isLimitReached) {
-      setError("Portfolio limit reached: Maximum 5 documents allowed per account. Please delete an existing file first.");
+      setError(`Document limit reached: your plan allows ${limits.documents} documents. Delete an existing file first.`);
       return;
     }
-    if (file.size > 15 * 1024 * 1024) {
-      setError("Files must be 15 MB or smaller.");
+    if (file.size > limits.file_size_bytes) {
+      setError(`Files must be ${Math.round(limits.file_size_bytes / (1024 * 1024))} MB or smaller.`);
       return;
     }
     setBusy(true);
@@ -139,18 +146,18 @@ export default function DocumentsPage() {
         </div>
         <div className="queue-stat-card">
           <span className="queue-stat-label">Vector Passages</span>
-          <span className="queue-stat-value" style={{ color: "#38bdf8" }}>{totalChunks}</span>
+          <span className="queue-stat-value">{totalChunks}</span>
           <span className="queue-stat-badge cyan">Searchable Embeddings</span>
         </div>
         <div className="queue-stat-card">
           <span className="queue-stat-label">Indexed Storage</span>
-          <span className="queue-stat-value" style={{ color: "#34d399" }}>{(totalBytes / 1024).toFixed(1)} KB</span>
+          <span className="queue-stat-value">{(totalBytes / 1024).toFixed(1)} KB</span>
           <span className="queue-stat-badge emerald">Parsed & Sanitized</span>
         </div>
         <div className="queue-stat-card">
           <span className="queue-stat-label">Vector Model</span>
-          <span className="queue-stat-value" style={{ fontSize: "18px", color: "#a5b4fc", fontFamily: "var(--font-mono)" }}>768-dim</span>
-          <span className="queue-stat-sub">text-embedding-004 in pgvector</span>
+          <span className="queue-stat-value" style={{ fontSize: "18px", fontFamily: "var(--font-mono)" }}>768-dim</span>
+          <span className="queue-stat-sub">gemini-embedding-001 in pgvector</span>
         </div>
       </section>
 
@@ -158,12 +165,12 @@ export default function DocumentsPage() {
       <label className="document-dropzone" style={{ opacity: isLimitReached ? 0.7 : 1 }}>
         <input ref={fileInputRef} type="file" accept=".pdf,.txt,.md,.csv,.json" disabled={isLimitReached} onChange={(event) => { setFile(event.target.files?.[0] || null); setError(""); setResult(null); }} />
         <span className="document-upload-icon" aria-hidden="true">↑</span>
-        <strong>{isLimitReached ? "Upload limit reached (5 of 5 files indexed)" : file ? file.name : "Choose a document to upload"}</strong>
-        <span>{isLimitReached ? "Remove an existing document below to upload a new one" : file ? `${(file.size / 1024).toFixed(1)} KB · Choose another file` : "PDF, TXT, Markdown, CSV, or JSON (max 15 MB)"}</span>
+        <strong>{isLimitReached ? `Upload limit reached (${limits.documents} of ${limits.documents} files indexed)` : file ? file.name : "Choose a document to upload"}</strong>
+        <span>{isLimitReached ? "Remove an existing document below to upload a new one" : file ? `${(file.size / 1024).toFixed(1)} KB · Choose another file` : `PDF, TXT, Markdown, CSV, or JSON (max ${Math.round(limits.file_size_bytes / (1024 * 1024))} MB)`}</span>
       </label>
       <div className="document-upload-actions">
-        <p>{isLimitReached ? "You have reached the 5-document portfolio demo cap. Delete an unused file to add another." : "Text is extracted securely and indexed for answers and workflow context."}</p>
-        <button className="button-primary" disabled={!file || busy || isLimitReached} onClick={() => void upload()}>{busy ? "Uploading…" : isLimitReached ? "Limit reached (5/5)" : "Upload document"}</button>
+        <p>{isLimitReached ? "You have reached the 5-document limit. Delete an unused file to add another." : "Text is extracted securely and indexed for answers and workflow context."}</p>
+        <button className="button-primary" disabled={!file || busy || isLimitReached} onClick={() => void upload()}>{busy ? "Uploading…" : isLimitReached ? `Limit reached (${limits.documents}/${limits.documents})` : "Upload document"}</button>
       </div>
       {error && <p className="inline-error" role="alert">{error}</p>}
       {result && <p className="upload-success" role="status">✓ {result.message}</p>}
@@ -194,7 +201,7 @@ export default function DocumentsPage() {
             />
           )}
           <span style={{ fontSize: "12px", color: "var(--text-muted)", fontWeight: 500 }}>
-            {nonLegacyDocs.length} / 5 files {isLimitReached && <span style={{ color: "var(--accent-rose)", marginLeft: "4px" }}>(Cap reached)</span>}
+            {nonLegacyDocs.length} / {limits.documents} files {isLimitReached && <span style={{ color: "var(--accent-rose)", marginLeft: "4px" }}>(Cap reached)</span>}
           </span>
         </div>
       </div>
@@ -298,7 +305,7 @@ export default function DocumentsPage() {
                   }}
                 >
                   <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "8px" }}>
-                    <span style={{ fontSize: "11px", fontWeight: 600, color: "var(--accent-cyan)", fontFamily: "var(--font-mono)" }}>
+                    <span style={{ fontSize: "11px", fontWeight: 600, color: "var(--text-secondary)", fontFamily: "var(--font-mono)" }}>
                       PASSAGE #{idx + 1} · ID {chunk.id}
                     </span>
                     <span style={{ fontSize: "11px", color: "var(--text-muted)" }}>

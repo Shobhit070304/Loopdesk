@@ -1,251 +1,188 @@
 import Link from "next/link";
+import type { Metadata } from "next";
+import type { ReactNode } from "react";
 import { BrandMark, Nav } from "./components";
+
+const siteUrl = process.env.NEXT_PUBLIC_SITE_URL?.replace(/\/+$/, "");
+const homepageDescription = "Meet Loopdesk, the AI email agent for customer support teams. Ground every reply in your support policies and keep your team in control.";
+
+export const metadata: Metadata = {
+  title: "AI email agent for policy-aware customer support",
+  description: homepageDescription,
+  alternates: siteUrl ? { canonical: "/" } : undefined,
+  openGraph: {
+    type: "website",
+    title: "AI email agent for policy-aware customer support",
+    description: homepageDescription,
+    url: siteUrl,
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "AI email agent for policy-aware customer support | Loopdesk",
+    description: homepageDescription,
+  },
+};
+
+const productStructuredData = {
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  name: "Loopdesk",
+  applicationCategory: "BusinessApplication",
+  operatingSystem: "Web",
+  description: homepageDescription,
+  featureList: [
+    "Customer email inbox powered by Resend",
+    "Replies grounded in uploaded support policies",
+    "Optional human review before sending customer replies",
+  ],
+  publisher: { "@type": "Organization", name: "Loopdesk", ...(siteUrl ? { url: siteUrl } : {}) },
+  ...(siteUrl ? { url: siteUrl } : {}),
+};
+
+const features = [
+  {
+    number: "01",
+    title: "Grounded in your policies",
+    text: "Give Loopdesk the support guides your team already trusts. Every draft starts with relevant source material.",
+    icon: "stack",
+  },
+  {
+    number: "02",
+    title: "A person stays in control",
+    text: "Review the customer message, the policy match, and the suggested reply together before you send.",
+    icon: "check",
+  },
+  {
+    number: "03",
+    title: "Email, kept simple",
+    text: "Connect one Resend inbox. Incoming questions and your replies stay together in one clear workspace.",
+    icon: "mail",
+  },
+];
+
+function FeatureIcon({ name }: { name: string }) {
+  const paths: Record<string, ReactNode> = {
+    stack: <><path d="m12 3 9 5-9 5-9-5 9-5Z" /><path d="m3 12 9 5 9-5M3 16l9 5 9-5" /></>,
+    check: <><path d="M20 7 10 17l-5-5" /><path d="M21 12a9 9 0 1 1-5.3-8.23" /></>,
+    mail: <><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m4 7 8 6 8-6" /></>,
+  };
+  return <span className="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name]}</svg></span>;
+}
 
 export default function Home() {
   return (
-    <div style={{ minHeight: "100vh", background: "var(--bg-canvas)", position: "relative" }}>
-      {/* ── Ambient Radial Glow Behind Navbar & Hero ─────────────────── */}
-      <div className="hero-ambient-glow" />
-
+    <div className="landing-mvp">
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(productStructuredData).replace(/</g, "\\u003c") }} />
       <Nav active="home" />
-
       <main>
-        {/* ── SECTION 1: HERO & ARCHITECTURE FLOW ────────────────────── */}
-        <section className="landing-hero wrap">
-          <div className="hero-pill">
-            <span style={{ width: "7px", height: "7px", borderRadius: "50%", background: "#10b981", boxShadow: "0 0 10px #10b981" }} />
-            <span>ENTERPRISE CUSTOMER OPERATIONS COPILOT · 2.0</span>
-          </div>
-
-          <h1 className="hero-headline">
-            Autonomous customer support,<br />
-            <em>grounded in your policies.</em>
-          </h1>
-
-          <p className="hero-subhead">
-            Loopdesk automates inbound support emails using verified company knowledge, sub-50ms caching, and human-in-the-loop review.
-          </p>
-
-          <div className="hero-cta-group">
-            <Link href="/dashboard" className="button-primary" style={{ padding: "14px 28px", fontSize: "14px" }}>
-              Launch Workspace <span>→</span>
-            </Link>
-            <Link href="/blogs" className="button-secondary" style={{ padding: "14px 24px", fontSize: "14px" }}>
-              Read Architecture Blog <span>↗</span>
-            </Link>
-          </div>
-
-          {/* 4-Stage Architecture Pipeline Interactive Visual */}
-          <div className="hero-pipeline-preview">
-            <div className="pipeline-preview-label">
-              <span style={{ width: "7px", height: "7px", borderRadius: "50%", background: "#6366f1", boxShadow: "0 0 8px #6366f1" }} />
-              DETERMINISTIC 4-STAGE EMAIL PROCESSING PIPELINE
+        <section className="landing-hero">
+          <div className="hero-stage wrap">
+            <div className="landing-hero-content">
+              <span className="hero-kicker"><i /> YOUR POLICY-AWARE EMAIL AGENT</span>
+              <h1>Customer support,<br /><em>with an email agent.</em></h1>
+              <p>Loopdesk is an AI email agent that turns your support knowledge into clear, grounded replies, while your team stays in control.</p>
+              <div className="hero-actions">
+                <Link className="hero-primary" href="/login">Create your workspace <span>↗</span></Link>
+                <a className="hero-text-link" href="#how-it-works">Explore Loopdesk <span>↓</span></a>
+              </div>
             </div>
+            <aside className="hero-sidecard hero-sidecard-email" aria-label="Example customer email">
+              <div className="hero-sidecard-top"><FeatureIcon name="mail" /><span>NEW CUSTOMER EMAIL</span><i /></div>
+              <strong>Order arrived damaged</strong>
+              <p>Could you help me get a replacement?</p>
+              <small>jamie.rivera@example.com</small>
+            </aside>
+            <aside className="hero-sidecard hero-sidecard-policy" aria-label="Example matched policy">
+              <div className="hero-sidecard-top"><FeatureIcon name="stack" /><span>POLICY MATCH</span></div>
+              <strong>Warranty &amp; replacements</strong>
+              <p>Damaged during delivery</p>
+              <small><i /> Source found in your knowledge</small>
+            </aside>
+          </div>
+          <a className="hero-scroll" href="#why-loopdesk" aria-label="Scroll to learn more"><span /> Scroll to explore</a>
+        </section>
 
-            <div className="pipeline-preview-stages">
-              <div className="pipeline-preview-stage">
-                <div className="pipeline-stage-num" style={{ color: "#818cf8", borderColor: "rgba(129, 140, 248, 0.4)", background: "rgba(129, 140, 248, 0.12)" }}>
-                  01
-                </div>
-                <div>
-                  <div className="pipeline-stage-name">Inbound Ingestion</div>
-                  <div style={{ fontSize: "11px", color: "var(--text-muted)" }}>Webhook HMAC Verification</div>
-                </div>
-                <div className="pipeline-stage-arrow">→</div>
-              </div>
+        <section id="why-loopdesk" className="landing-value-section">
+          <div className="landing-intro wrap">
+            <div className="intro-copy">
+              <span className="section-kicker">A BETTER SUPPORT LOOP</span>
+              <h2>Less searching.<br /><em>More considered support.</em></h2>
+            </div>
+            <p className="intro-description">Good answers need more than a fast draft. Loopdesk brings the customer’s question and your team’s own guidance into view, so every response has a clear reason behind it.</p>
+          </div>
 
-              <div className="pipeline-preview-stage">
-                <div className="pipeline-stage-num" style={{ color: "#38bdf8", borderColor: "rgba(56, 189, 248, 0.4)", background: "rgba(56, 189, 248, 0.12)" }}>
-                  02
-                </div>
-                <div>
-                  <div className="pipeline-stage-name">Dual-Tier Caching</div>
-                  <div style={{ fontSize: "11px", color: "#38bdf8" }}>Redis L1 + pgvector L2</div>
-                </div>
-                <div className="pipeline-stage-arrow">→</div>
-              </div>
-
-              <div className="pipeline-preview-stage">
-                <div className="pipeline-stage-num" style={{ color: "#34d399", borderColor: "rgba(52, 211, 153, 0.4)", background: "rgba(52, 211, 153, 0.12)" }}>
-                  03
-                </div>
-                <div>
-                  <div className="pipeline-stage-name">Grounded AI Reasoning</div>
-                  <div style={{ fontSize: "11px", color: "#34d399" }}>Gemini 2.5 + Groq Fallback</div>
-                </div>
-                <div className="pipeline-stage-arrow">→</div>
-              </div>
-
-              <div className="pipeline-preview-stage">
-                <div className="pipeline-stage-num" style={{ color: "#fbbf24", borderColor: "rgba(251, 191, 36, 0.4)", background: "rgba(251, 191, 36, 0.12)" }}>
-                  04
-                </div>
-                <div>
-                  <div className="pipeline-stage-name">Dispatch or Review</div>
-                  <div style={{ fontSize: "11px", color: "#fbbf24" }}>1-Click Triage Approval</div>
-                </div>
+          <div className="landing-feature-section">
+            <div className="wrap">
+              <div className="feature-grid">
+                {features.map((feature) => (
+                  <article className="feature-card" key={feature.number}>
+                    <div className="feature-card-top"><FeatureIcon name={feature.icon} /><span>{feature.number}</span></div>
+                    <h3>{feature.title}</h3>
+                    <p>{feature.text}</p>
+                    <div className="feature-card-line" />
+                  </article>
+                ))}
               </div>
             </div>
           </div>
         </section>
 
-        {/* ── SECTION 2: DUAL-TIER ENGINE ACCELERATION ────────────────── */}
-        <section className="wrap landing-features-section" id="caching">
-          <div className="landing-section-header">
-            <p className="landing-section-tag">PERFORMANCE & CLOUD ECONOMICS</p>
-            <h2 className="landing-section-title">
-              Dual-tier acceleration that eliminates 90%+ of redundant LLM calls.
-            </h2>
-            <p className="landing-section-desc">
-              Customer support inquiries follow heavy Pareto distributions. Loopdesk evaluates queries through
-              an in-memory L1 cache and semantic L2 vector cache before ever touching generative models.
-            </p>
+        <section id="how-it-works" className="landing-process wrap">
+          <div className="process-heading">
+            <span className="section-kicker">A CLEAR, HUMAN WORKFLOW</span>
+            <h2>From first message<br /><em>to a reply you trust.</em></h2>
+            <p>Start with the tools you already use. Keep the steps easy to follow.</p>
           </div>
+          <div className="process-list">
+            <article className="process-row"><span>01</span><div><h3>Connect your Resend inbox</h3><p>Loopdesk checks for new customer email and brings it into your private workspace.</p></div><span className="process-arrow">↘</span></article>
+            <article className="process-row"><span>02</span><div><h3>Add your support knowledge</h3><p>Upload the policies and help documents your team uses to answer questions.</p></div><span className="process-arrow">↘</span></article>
+            <article className="process-row"><span>03</span><div><h3>Review, refine, and reply</h3><p>See the relevant policy, edit the draft if needed, and send it from your inbox.</p></div><span className="process-arrow">↗</span></article>
+          </div>
+        </section>
 
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: "20px" }}>
-            <div className="card" style={{ padding: "32px", display: "flex", flexDirection: "column", gap: "16px" }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <span style={{ width: "42px", height: "42px", borderRadius: "10px", background: "rgba(16, 185, 129, 0.12)", border: "1px solid rgba(16, 185, 129, 0.25)", color: "#34d399", display: "grid", placeItems: "center", fontSize: "18px" }}>
-                  ⚡
-                </span>
-                <span style={{ fontSize: "11.5px", fontWeight: 700, color: "#34d399", background: "rgba(16, 185, 129, 0.1)", border: "1px solid rgba(16, 185, 129, 0.3)", padding: "3px 10px", borderRadius: "99px", fontFamily: "var(--font-mono)" }}>
-                  ~8ms Latency
-                </span>
-              </div>
-              <h3 style={{ fontSize: "20px", fontWeight: 650, color: "#ffffff", margin: 0 }}>
-                Tier 1: In-Memory Redis Hash Cache
-              </h3>
-              <p style={{ fontSize: "13.5px", color: "var(--text-secondary)", margin: 0, lineHeight: 1.65 }}>
-                Direct cryptographic SHA-256 hash lookups stored in Dockerized Redis. Resolves identically worded incoming inquiries
-                with zero LLM token consumption and sub-10ms response time.
-              </p>
-              <div style={{ marginTop: "auto", padding: "12px 14px", borderRadius: "8px", background: "rgba(255, 255, 255, 0.03)", border: "1px solid var(--border-subtle)", fontSize: "11.5px", color: "var(--text-muted)" }}>
-                Key characteristic: <span style={{ color: "#34d399", fontWeight: 600 }}>100% token cost reduction</span>
-              </div>
+        <section className="landing-preview-section">
+          <div className="wrap preview-layout">
+            <div className="preview-copy">
+              <span className="section-kicker">A WORKSPACE THAT STAYS CLEAR</span>
+              <h2>All the useful context.<br /><em>None of the clutter.</em></h2>
+              <p>See what a customer asked, which policy passages were found, and what Loopdesk suggests. Make the final call with everything in one place.</p>
+              <Link href="/login" className="preview-link">Take a closer look <span>↗</span></Link>
             </div>
-
-            <div className="card" style={{ padding: "32px", display: "flex", flexDirection: "column", gap: "16px" }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <span style={{ width: "42px", height: "42px", borderRadius: "10px", background: "rgba(6, 182, 212, 0.12)", border: "1px solid rgba(6, 182, 212, 0.25)", color: "#38bdf8", display: "grid", placeItems: "center", fontSize: "18px" }}>
-                  🧠
-                </span>
-                <span style={{ fontSize: "11.5px", fontWeight: 700, color: "#38bdf8", background: "rgba(6, 182, 212, 0.1)", border: "1px solid rgba(6, 182, 212, 0.3)", padding: "3px 10px", borderRadius: "99px", fontFamily: "var(--font-mono)" }}>
-                  ~45ms Latency
-                </span>
-              </div>
-              <h3 style={{ fontSize: "20px", fontWeight: 650, color: "#ffffff", margin: 0 }}>
-                Tier 2: pgvector Semantic Cache
-              </h3>
-              <p style={{ fontSize: "13.5px", color: "var(--text-secondary)", margin: 0, lineHeight: 1.65 }}>
-                768-dimensional vector cosine similarity indexing in PostgreSQL pgvector. Matches customer inquiries with distinct phrasing
-                or colloquial wording that share identical intent (&gt;0.92 cosine threshold).
-              </p>
-              <div style={{ marginTop: "auto", padding: "12px 14px", borderRadius: "8px", background: "rgba(255, 255, 255, 0.03)", border: "1px solid var(--border-subtle)", fontSize: "11.5px", color: "var(--text-muted)" }}>
-                Key characteristic: <span style={{ color: "#38bdf8", fontWeight: 600 }}>Semantic intent matching</span>
-              </div>
-            </div>
-
-            <div className="card" style={{ padding: "32px", display: "flex", flexDirection: "column", gap: "16px" }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <span style={{ width: "42px", height: "42px", borderRadius: "10px", background: "rgba(99, 102, 241, 0.12)", border: "1px solid rgba(99, 102, 241, 0.25)", color: "#818cf8", display: "grid", placeItems: "center", fontSize: "18px" }}>
-                  ✦
-                </span>
-                <span style={{ fontSize: "11.5px", fontWeight: 700, color: "#a5b4fc", background: "rgba(99, 102, 241, 0.1)", border: "1px solid rgba(99, 102, 241, 0.3)", padding: "3px 10px", borderRadius: "99px", fontFamily: "var(--font-mono)" }}>
-                  High Availability
-                </span>
-              </div>
-              <h3 style={{ fontSize: "20px", fontWeight: 650, color: "#ffffff", margin: 0 }}>
-                Frontier LLM with Instant Fallback
-              </h3>
-              <p style={{ fontSize: "13.5px", color: "var(--text-secondary)", margin: 0, lineHeight: 1.65 }}>
-                Novel, out-of-distribution queries evaluate against indexed policy chunks using Gemini 2.5 Flash, with instant automated
-                fallback to Groq Llama 3.3 70B if rate limits or upstream errors occur.
-              </p>
-              <div style={{ marginTop: "auto", padding: "12px 14px", borderRadius: "8px", background: "rgba(255, 255, 255, 0.03)", border: "1px solid var(--border-subtle)", fontSize: "11.5px", color: "var(--text-muted)" }}>
-                Key characteristic: <span style={{ color: "#a5b4fc", fontWeight: 600 }}>99.99% operational continuity</span>
+            <div className="inbox-preview" aria-label="Illustrative email review preview">
+              <div className="preview-window-bar"><div className="window-dots"><i /><i /><i /></div><span>LOOPDESK / EMAIL INBOX</span><span className="preview-window-badge">PRODUCT PREVIEW</span></div>
+              <div className="preview-window-body">
+                <div className="preview-mail-top"><span className="preview-avatar">J</span><div><strong>Jamie Rivera</strong><small>jamie.rivera@example.com</small></div><span className="preview-time">Today, 10:42</span></div>
+                <h3>Replacement for damaged order</h3>
+                <p className="preview-customer-text">My order arrived with a cracked display. Could you let me know if I can get a replacement?</p>
+                <div className="policy-match"><span className="policy-match-icon">↳</span><div><strong>Relevant policy found</strong><small>Returns &amp; warranty · Damaged items</small></div><span className="policy-match-arrow">↗</span></div>
+                <div className="preview-draft"><span className="draft-label">SUGGESTED REPLY</span><p>I’m sorry your order arrived damaged. Our warranty guide covers items damaged in transit. Could you share a photo of the display and its packaging so we can help?</p></div>
+                <div className="preview-window-footer"><span><i /> Needs your review</span><button type="button">Approve &amp; send</button></div>
               </div>
             </div>
           </div>
         </section>
 
-        {/* ── SECTION 3: HUMAN-IN-THE-LOOP GOVERNANCE ────────────────── */}
-        <section className="wrap landing-features-section" style={{ paddingTop: 0 }} id="governance">
-          <div className="card" style={{ padding: "48px", background: "linear-gradient(180deg, #10121f 0%, #080911 100%)", border: "1px solid rgba(99, 102, 241, 0.3)" }}>
-            <div style={{ maxWidth: "680px", marginBottom: "40px" }}>
-              <p className="landing-section-tag">HUMAN SUPERVISION & SAFETY</p>
-              <h2 style={{ fontSize: "clamp(26px, 4vw, 38px)", fontWeight: 700, color: "#ffffff", letterSpacing: "-0.03em", margin: "8px 0 14px" }}>
-                Full auditability with slide-out triage drawer.
-              </h2>
-              <p style={{ fontSize: "14.5px", color: "var(--text-secondary)", lineHeight: 1.65, margin: 0 }}>
-                Never worry about autonomous emails slipping through unnoticed. Loopdesk routes borderline queries, policy exceptions,
-                or custom confidence thresholds directly into an interactive review queue.
-              </p>
-            </div>
-
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: "20px" }}>
-              <div style={{ padding: "24px", borderRadius: "12px", background: "#0c0e18", border: "1px solid var(--border-subtle)" }}>
-                <div style={{ fontSize: "20px", marginBottom: "10px" }}>📥</div>
-                <h4 style={{ fontSize: "16px", fontWeight: 650, color: "#ffffff", margin: "0 0 8px" }}>Unified Triage Inbox</h4>
-                <p style={{ fontSize: "13px", color: "var(--text-secondary)", margin: 0, lineHeight: 1.6 }}>
-                  Filter by accepted, rejected, pending review, or failed dispatches. Operators inspect the incoming email, reasoning, and policy citations.
-                </p>
-              </div>
-
-              <div style={{ padding: "24px", borderRadius: "12px", background: "#0c0e18", border: "1px solid var(--border-subtle)" }}>
-                <div style={{ fontSize: "20px", marginBottom: "10px" }}>✎</div>
-                <h4 style={{ fontSize: "16px", fontWeight: 650, color: "#ffffff", margin: "0 0 8px" }}>In-Place Draft Editing</h4>
-                <p style={{ fontSize: "13px", color: "var(--text-secondary)", margin: 0, lineHeight: 1.6 }}>
-                  Operators can edit the proposed outbound email draft directly within the slide-out panel before granting 1-click dispatch approval.
-                </p>
-              </div>
-
-              <div style={{ padding: "24px", borderRadius: "12px", background: "#0c0e18", border: "1px solid var(--border-subtle)" }}>
-                <div style={{ fontSize: "20px", marginBottom: "10px" }}>🧪</div>
-                <h4 style={{ fontSize: "16px", fontWeight: 650, color: "#ffffff", margin: "0 0 8px" }}>Live Trace Sandbox</h4>
-                <p style={{ fontSize: "13px", color: "var(--text-secondary)", margin: 0, lineHeight: 1.6 }}>
-                  Simulate any customer email scenario across the 4 stages with real vector similarity scores, stage latency counters, and zero external side effects.
-                </p>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* ── SECTION 4: ENTERPRISE INFRASTRUCTURE & CALL TO ACTION ──── */}
-        <section className="wrap landing-cta-section">
-          <div className="landing-cta-card">
-            <h2 className="landing-cta-title">
-              Built for high-scale customer operations.
-            </h2>
-            <p className="landing-cta-desc">
-              Experience deterministic policy grounding, real-time performance telemetry, and seamless email workflow automation.
-            </p>
-            <div className="landing-cta-actions">
-              <Link href="/dashboard" className="button-primary" style={{ padding: "14px 28px", fontSize: "14px" }}>
-                Launch Dashboard <span>→</span>
-              </Link>
-              <Link href="/blogs" className="button-secondary" style={{ padding: "14px 24px", fontSize: "14px" }}>
-                Read Technical Whitepaper ↗
-              </Link>
-            </div>
-          </div>
+        <section className="landing-final-cta wrap">
+          <div className="cta-orbit cta-orbit-one" /><div className="cta-orbit cta-orbit-two" />
+          <div className="cta-mark"><BrandMark size={42} /></div>
+          <span className="section-kicker">MAKE EVERY ANSWER COUNT</span>
+          <h2>Let your policies<br /><em>lead the conversation.</em></h2>
+          <p>Bring your customer email and support knowledge into one calm place.</p>
+          <Link href="/login" className="hero-primary">Get started with Loopdesk <span>↗</span></Link>
         </section>
       </main>
-
-      {/* ── Modern Dark Footer ───────────────────────────────────────── */}
       <footer className="landing-footer">
-        <div className="wrap landing-footer-inner">
-          <div className="landing-footer-brand">
-            <BrandMark size={22} />
-            <span>Loopdesk</span>
-            <span className="landing-footer-tagline">· Autonomous Customer Support Copilot</span>
+        <div className="footer-main wrap">
+          <div className="footer-brand-block">
+            <Link className="brand" href="/"><BrandMark size={28} /><span>Loop<span className="brand-light">desk</span></span></Link>
+            <p>Policy-aware email support, with people in control.</p>
           </div>
-          <div className="landing-footer-links">
-            <Link href="/dashboard">Dashboard</Link>
-            <Link href="/blogs">Blogs</Link>
-            <Link href="/workflows">Workflows</Link>
-            <Link href="/approvals">Review Queue</Link>
+          <div className="footer-link-groups">
+            <div><span className="footer-group-title">Explore</span><a href="#why-loopdesk">Why Loopdesk</a><a href="#how-it-works">How it works</a></div>
+            <div><span className="footer-group-title">Workspace</span><Link href="/login">Create an account</Link><Link href="/login">Sign in</Link></div>
           </div>
         </div>
+        <div className="footer-bottom wrap"><span>© {new Date().getFullYear()} Loopdesk</span><span>Thoughtful replies start with the right context.</span></div>
       </footer>
     </div>
   );

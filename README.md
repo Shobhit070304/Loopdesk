@@ -1,186 +1,148 @@
 # Loopdesk
 
-Loopdesk is an autonomous customer support copilot engineered for support teams and platform operators. It grounds every automated reply in verified company policy documents, accelerates repeated inquiries through sub-50ms dual-tier caching (Redis L1 + pgvector L2), and keeps operators in complete control with an inline human review queue.
+Loopdesk is a small customer support workspace. Teams add their policy documents, connect a Resend inbox, and review or automatically send grounded email replies. It is an email-only MVP: there are no webhook, chat, CRM, or other channel integrations.
 
-Created and authored by **Shobhit Sharma**.
+## How the app works
 
----
+1. A user signs in with Google. The API verifies the Google token, saves the user, and gives the browser a signed session. Each account's Google subject is its workspace ID.
+2. The user uploads policy files. Loopdesk extracts text, splits it into passages, creates 768-dimensional embeddings, and stores the passages in PostgreSQL with pgvector. Full-text and vector search retrieve the most relevant passages for questions and incoming support email.
+3. Loopdesk polls each connected Resend Inbox API every 30 seconds. Each inbound email is saved once, matched against policy, and assessed by Groq (with Gemini as fallback).
+4. Manual mode puts every result in the Email inbox for review. Automatic mode sends only sufficiently confident results; missing policy, low confidence, and escalations always go to review. Replies are sent as email through Resend.
+5. The dashboard and Profile page read counts from PostgreSQL. The free plan is enforced by the API, not only by the interface.
 
-## Capabilities & Architecture
+## Free plan
 
-- **Grounding & Hybrid Search**: Documents (PDF, TXT, Markdown, CSV, JSON) are chunked via recursive character splitting and vectorized into 768-dimensional embeddings using `text-embedding-004`. Retrieval combines PostgreSQL full-text search (GIN index) and vector cosine similarity (HNSW index) via Reciprocal Rank Fusion (RRF).
-- **Dual-Tier Acceleration & Semantic Cache**:
-  - **L1 Cache (Redis)**: Sub-10ms exact-match query hash cache.
-  - **L2 Cache (PostgreSQL pgvector)**: Sub-50ms cosine similarity semantic cache (\(\ge 0.96\) similarity threshold).
-  - Cache is workspace-isolated and auto-invalidated whenever policy documents are uploaded or removed.
-- **Workflow Automation & Execution Modes**:
-  - **Manual Mode**: Every event enters the Human Review Queue where operators can inspect AI reasoning, edit reply text, and approve/reject before email dispatch.
-  - **Automatic Mode**: High-confidence decisions execute instantly via webhook/email dispatch.
-- **Resilient AI Pipeline**: Primary reasoning is executed using Google Gemini (`gemini-2.5-flash`), backed by automatic fallback to Groq (`llama-3.3-70b-versatile`) if rate limits or network errors occur.
-- **Execution Trace & Sandbox Simulator**: Built-in 4-stage dry-run debugger (`/workflows/{id}/simulate`) that traces Intake, Retrieval, Reasoning, and Dispatch latencies without triggering live outbound calls.
-- **Multi-Tenant Workspace Security**: Google OAuth ID token verification with HMAC-SHA256 signed session cookies, SSRF destination protection, and atomic database state transitions.
+| Resource | Limit |
+| --- | ---: |
+| Customer emails received | 50 per calendar month |
+| Policy Copilot questions | 50 per calendar month |
+| Knowledge documents | 5 per account |
+| Email workflow | 1 per account |
+| Upload size | 15 MB per file |
 
----
+Resend has separate account limits. Its current Free plan includes 3,000 sent and received emails per month, 100 per day, and 3 inboxes. Resend usage is managed in Resend and is not represented as Loopdesk usage in the Profile page.
 
-## System Architecture
+## Requirements
 
-```text
-Next.js 16 (App Router + Tailwind CSS)
-  ├─ Google Identity Services (Client-side token exchange)
-  ├─ HTTP-only Signed Session Cookies
-  ├─ Authenticated Backend Proxy (/api/backend/*) ─── FastAPI (Python 3.11+)
-  └─ Inbound Webhook Forwarding ───────────────────────┘
-                                                        ├─ Core (config, database, security)
-                                                        ├─ Services (ai, search, cache)
-                                                        ├─ Routers (auth, docs, workflows, executions, ask, webhooks, analytics)
-                                                        ├─ PostgreSQL + pgvector (768-dim HNSW + GIN FTS)
-                                                        ├─ Redis (Docker / Upstash)
-                                                        └─ Google Gemini / Groq LLMs
-```
+- Node.js 20 or newer
+- Python 3.11 or newer
+- PostgreSQL with the `pgvector` extension available
+- Google OAuth web client
+- Google AI key for embeddings and Gemini fallback; Groq key for primary AI responses
+- Resend account with an Inbox and a verified sending domain
 
----
+Redis is optional. Loopdesk uses PostgreSQL-backed usage limits and continues to work without Redis.
 
-## Local Development Quickstart
+## Local setup
 
-### Prerequisites
-- Node.js 20+
-- Python 3.11+
-- Docker (for local Redis)
-- PostgreSQL with `pgvector` enabled (local or managed e.g. Neon, Supabase)
+### API
 
-### 1. Redis
-Start Redis in Docker:
-```bash
-docker run -d --name loopdesk-redis -p 6379:6379 redis:7-alpine
-```
-
-### 2. Backend (FastAPI)
-```bash
+```powershell
 cd api
 python -m venv .venv
-# On Windows PowerShell:
 .venv\Scripts\Activate.ps1
-# On macOS / Linux:
-# source .venv/bin/activate
-
 pip install -r requirements.txt
-cp .env.example .env
-# Edit .env with your DB_URL, GEMINI_API_KEY, AUTH_SECRET, etc.
+Copy-Item .env.example .env
+```
 
+Set the values in `api/.env`, then run:
+
+```powershell
 uvicorn main:app --reload --port 8000
 ```
 
-### 3. Frontend (Next.js)
-```bash
+The API creates the base schema and applies each pending SQL migration at startup. PostgreSQL must allow `CREATE EXTENSION vector` (or have pgvector pre-enabled).
+
+### Web app
+
+```powershell
 cd frontend
 npm install
-cp .env.example .env.local
-# Edit .env.local with matching AUTH_SECRET, BACKEND_URL=http://localhost:8000, etc.
-
+Copy-Item .env.example .env.local
 npm run dev
 ```
-Open [http://localhost:3000](http://localhost:3000) in your browser.
 
----
+Set the values in `frontend/.env.local`, then visit [http://localhost:3000](http://localhost:3000).
 
-## Environment Variables
+### Environment variables
 
-### Backend (`api/.env`)
-| Variable | Description |
-|---|---|
-| `DB_URL` | PostgreSQL connection URL with `pgvector` enabled |
-| `REDIS_URL` | Redis URL (default: `redis://localhost:6379`) |
-| `GEMINI_API_KEY` | Google AI Studio API key |
-| `EMBEDDING_MODEL` | Default: `text-embedding-004` |
-| `LLM_MODEL` | Default: `gemini-2.5-flash` |
-| `GROQ_API_KEY` | Optional fallback Groq API key |
-| `GROQ_MODEL` | Default: `llama-3.3-70b-versatile` |
-| `AUTH_GOOGLE_ID` | Google OAuth Client ID |
-| `AUTH_SECRET` | 32+ character HMAC session signing secret |
-| `CORS_ORIGINS` | Allowed frontend origins (e.g. `http://localhost:3000`) |
-| `ENVIRONMENT` | `development` or `production` (enforces HTTPS on webhooks) |
+`api/.env`:
 
-### Frontend (`frontend/.env.local`)
-| Variable | Description |
-|---|---|
-| `BACKEND_URL` | Internal FastAPI service address (`http://localhost:8000`) |
-| `NEXT_PUBLIC_AUTH_GOOGLE_ID` | Same Google OAuth Client ID |
-| `AUTH_SECRET` | Same 32+ character HMAC session signing secret |
+| Variable | Purpose |
+| --- | --- |
+| `DB_URL` | PostgreSQL connection string |
+| `AUTH_GOOGLE_ID` | Google OAuth client ID |
+| `AUTH_SECRET` | Random session-signing secret; use at least 32 characters |
+| `SECRET_ENCRYPTION_KEY` | A separate random secret of at least 32 characters used to encrypt saved Resend keys |
+| `GEMINI_API_KEY` | Google AI key for embeddings and Gemini fallback |
+| `GROQ_API_KEY` | Groq key for primary decision and Policy Copilot responses |
+| `GROQ_MODEL` | Optional Groq model override |
+| `LLM_MODEL` | Optional Gemini fallback model override |
+| `EMBEDDING_MODEL` | Optional embedding model override |
+| `CORS_ORIGINS` | Comma-separated web origins allowed to call the API |
+| `ENVIRONMENT` | Set to `production` in production |
+| `REDIS_URL` | Optional Redis cache; defaults to localhost |
 
----
+`frontend/.env.local`:
 
-## API Reference
+| Variable | Purpose |
+| --- | --- |
+| `BACKEND_URL` | Internal API URL, such as `http://localhost:8000` |
+| `NEXT_PUBLIC_AUTH_GOOGLE_ID` | Same Google OAuth client ID |
+| `AUTH_SECRET` | Same signing secret as the API |
 
-All protected endpoints require an authenticated signed session token via the Next.js API proxy (`/api/backend/*`).
+Create separate strong secrets for `AUTH_SECRET` and `SECRET_ENCRYPTION_KEY`. Keep both out of source control and back up the encryption key: saved Resend credentials cannot be decrypted if it is lost or rotated.
 
-| Method | Endpoint | Description |
-|---|---|---|
-| `GET` | `/health` / `/ready` | Liveness and readiness probes |
-| `POST` | `/auth/google/verify` | Verify Google ID token and return signed session token |
-| `POST` | `/ingest/file` | Upload and chunk knowledge document (PDF, TXT, MD, CSV, JSON) |
-| `GET` | `/documents` | List knowledge documents in active workspace |
-| `GET` | `/documents/{id}/chunks` | Preview vectorized passages and chunk IDs for a document |
-| `DELETE` | `/documents/{id}` | Delete document, vector chunks, and invalidate workspace cache |
-| `POST` | `/ask` | Ask Policy Copilot (Dual-tier cache accelerated) |
-| `GET` / `POST` | `/workflows` | List or create workflows |
-| `GET` / `PATCH` / `DELETE` | `/workflows/{id}` | Retrieve, update, or remove workflow |
-| `POST` | `/workflows/{id}/simulate` | 4-Stage execution trace & dry-run debugger |
-| `POST` | `/workflows/{id}/webhook/test` | Trigger a test inquiry against workflow |
-| `POST` | `/workflows/{id}/webhook/regenerate` | Rotate webhook token and secret |
-| `POST` | `/workflows/{id}/webhook/toggle` | Enable or disable inbound webhook endpoint |
-| `POST` | `/api/webhooks/{token}` | Public inbound webhook intake (Rate-limited, HMAC verified) |
-| `GET` | `/workflow-executions` | List execution history and pending reviews |
-| `POST` | `/workflows/executions/{id}/approve` | Approve review item, optionally edit message, and dispatch |
-| `POST` | `/workflows/executions/{id}/reject` | Reject pending workflow execution |
-| `POST` | `/workflows/executions/{id}/retry` | Retry action dispatch for failed executions |
-| `GET` | `/analytics` | Real-time cache hit rates, p95 latencies, and token economics |
+## Connect email
 
----
+1. Create a Resend Inbox in the Resend dashboard and verify a domain that Resend can send from.
+2. Create a full-access Resend API key. Loopdesk needs access to list inboxes and threads and to send email replies.
+3. Sign in, create the email workflow, then open **Profile → Connect Resend** and enter the API key and exact Inbox address.
+4. Send a message to the Resend Inbox address. It should appear in **Email inbox** after polling. Manual review is the default; use automatic mode only after uploading the policies used to answer customers.
 
-## Codebase Structure
+The API key is encrypted before it is saved. Inbound message content and reply history are stored in the workspace database. The polling worker runs inside the API process; run one API worker/replica per deployment so multiple pollers do not compete.
+
+## Project layout
 
 ```text
-Loopdesk/
-├── api/
-│   ├── core/
-│   │   ├── config.py         # Centralized configuration & environment validation
-│   │   ├── database.py       # Asyncpg connection pooling, migrations & seeders
-│   │   └── security.py       # HMAC session signing, Google OAuth & SSRF guards
-│   ├── services/
-│   │   ├── ai.py             # Lazy GenAI client, Gemini reasoning & Groq fallback
-│   │   ├── cache.py          # L1 Redis + L2 pgvector semantic cache invalidation
-│   │   └── search.py         # Hybrid search & Reciprocal Rank Fusion (RRF)
-│   ├── routers/
-│   │   ├── analytics.py      # Telemetry & cost-savings metrics
-│   │   ├── ask.py            # Grounded Policy Copilot endpoint
-│   │   ├── auth.py           # Google authentication, /health & /ready
-│   │   ├── documents.py      # File ingestion, chunk listing & deletion
-│   │   ├── executions.py     # Review queue triage, approvals & retries
-│   │   ├── webhooks.py       # Public inbound webhook ingestion & verification
-│   │   └── workflows.py      # Workflow management, simulation & action dispatch
-│   ├── migrations/           # SQL migration scripts
-│   ├── main.py               # Clean FastAPI app orchestrator & route mounting
-│   └── requirements.txt      # Production Python dependencies
-├── frontend/
-│   ├── app/
-│   │   ├── analytics/        # Analytics & telemetry dashboard
-│   │   ├── approvals/        # Human-in-the-loop customer review queue
-│   │   ├── ask/              # Policy Copilot chat interface
-│   │   ├── blogs/            # Technical blog & documentation
-│   │   ├── documents/        # Knowledge Base upload & passage preview drawer
-│   │   ├── login/            # Authentication & demo mode portal
-│   │   ├── workflows/        # Visual workflow builder & dry-run debugger
-│   │   ├── components.tsx    # Shared UI: Navbar, Sidebar, Access Boundary
-│   │   ├── globals.css       # Clean design tokens & minimal base styles
-│   │   └── page.tsx          # High-converting dark SaaS landing page
-│   ├── lib/
-│   │   └── auth.ts           # HMAC session cookie parser & verifier
-│   └── package.json          # Next.js 16 dependencies
-└── docker-compose.yml        # Docker compose configuration for Redis
+api/
+  core/       Configuration, authentication helpers, database and named SQL loader
+  queries/    Named application SQL, grouped by domain
+  migrations/ Ordered database changes
+  routers/    HTTP endpoints for auth, email, documents, workflows and stats
+  services/   AI, Resend polling, email templates, retrieval and cache
+  schema.sql  Base PostgreSQL schema
+frontend/
+  app/        Landing page and authenticated product pages
+  lib/        Session and backend proxy helpers
 ```
 
----
+Application SQL statements live in `api/queries/*.sql` and are called by their names (for example, `email.list_customer_emails`). Schema changes live in `api/schema.sql` or an ordered file under `api/migrations/`.
 
-## License & Credits
+## Useful endpoints
 
-Built with precision by **Shobhit Sharma**. Released under the MIT License.
+The browser calls the FastAPI service through the Next.js backend proxy. Protected endpoints require a valid session.
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /health`, `GET /ready` | Process and database readiness |
+| `POST /auth/google/verify` | Verify Google sign-in and create the user account |
+| `GET /account/usage` | Current free plan usage and caps |
+| `GET`, `PUT`, `DELETE /email/settings` | Read, save, and disconnect Resend |
+| `POST /email/sync` | Manually poll the connected Resend inbox |
+| `GET /customer-emails` | List inbound messages and AI decisions |
+| `POST /ingest/file`, `GET /documents`, `DELETE /documents/{id}` | Manage policy documents |
+| `POST /ask` | Ask a policy question |
+| `GET`, `POST /workflows` and `/workflows/{id}` | Manage the one email workflow |
+| `GET /workflow-executions` | Review and execution history |
+| `POST /workflows/executions/{id}/approve`, `/reject`, `/retry` | Review or retry email replies |
+| `GET /analytics` | Simple account-specific counts |
+
+## Deployment notes
+
+- Use managed PostgreSQL with pgvector and enable TLS for database connections.
+- Set all production secrets and OAuth origins before deployment. Set the correct `CORS_ORIGINS` and `ENVIRONMENT=production`.
+- Run the API as one process/replica while polling is hosted in the API lifespan.
+- Configure the frontend's backend URL and OAuth client ID for the deployed domain.
+- Set the API and frontend session secrets to exactly the same value. Keep the Resend encryption key stable.
+- Start in manual review mode and verify real policy retrieval and email delivery before enabling automatic replies.

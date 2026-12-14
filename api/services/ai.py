@@ -41,11 +41,10 @@ text_splitter = RecursiveCharacterTextSplitter(chunk_size=500, chunk_overlap=50)
 
 async def generate_embedding(content: str) -> list:
     """
-    Generates 768-dim vector embedding with automatic model fallback
-    between gemini-embedding-001 and text-embedding-004.
+    Generates 768-dimensional vectors with the supported Gemini embedding model.
     """
     configured_model = os.getenv("EMBEDDING_MODEL") or EMBEDDING_MODEL or "gemini-embedding-001"
-    models_to_try = [configured_model, "gemini-embedding-001", "text-embedding-004"]
+    models_to_try = [configured_model, "gemini-embedding-001"]
     models_to_try = list(dict.fromkeys(models_to_try))
     last_err = None
 
@@ -70,7 +69,7 @@ async def generate_embeddings_batch(contents: list[str]) -> list:
     Generates batch 768-dim vector embeddings with automatic model fallback.
     """
     configured_model = os.getenv("EMBEDDING_MODEL") or EMBEDDING_MODEL or "gemini-embedding-001"
-    models_to_try = [configured_model, "gemini-embedding-001", "text-embedding-004"]
+    models_to_try = [configured_model, "gemini-embedding-001"]
     models_to_try = list(dict.fromkeys(models_to_try))
     last_err = None
 
@@ -168,7 +167,8 @@ def _normalize_workflow_decision(data: dict) -> dict:
     reasoning = str(data.get("reasoning") or data.get("explanation") or data.get("reason") or "Evaluated against policy.").strip()
     action_payload = data.get("action_payload")
     if not isinstance(action_payload, dict):
-        action_payload = {"message": str(data.get("message") or reasoning)}
+        # Never turn private model reasoning into a customer-facing reply.
+        action_payload = {"message": str(data.get("message") or "")}
 
     return {
         "decision": clean_decision,
@@ -233,7 +233,7 @@ async def generate_workflow_decision(prompt: str) -> dict:
 
     # Fallback to Google Gemini
     configured_gemini = os.getenv("LLM_MODEL") or LLM_MODEL or "gemini-3.8-flash"
-    gemini_models = [configured_gemini, "gemini-3.8-flash", "gemini-2.0-flash"]
+    gemini_models = [configured_gemini, "gemini-3.8-flash", "gemini-3.6-flash"]
     gemini_models = list(dict.fromkeys(gemini_models))
     last_gemini_err = None
 

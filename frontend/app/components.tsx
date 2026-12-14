@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { GoogleSignIn } from "./login/GoogleSignIn";
 
@@ -34,48 +34,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
 export function useAuth() { return useContext(AuthContext); }
 
-export function DemoSignInButton({ onSignedIn }: { onSignedIn?: () => void }) {
-  const [busy, setBusy] = useState(false);
-  const router = useRouter();
-
-  async function handleDemoLogin() {
-    setBusy(true);
-    try {
-      const res = await fetch("/api/auth/demo", { method: "POST" });
-      if (res.ok) {
-        if (onSignedIn) onSignedIn();
-        window.location.assign("/dashboard");
-      }
-    } catch {
-      // fallback
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <button
-      type="button"
-      className="demo-login-btn"
-      disabled={busy}
-      onClick={() => void handleDemoLogin()}
-    >
-      <span>⚡</span> {busy ? "Entering Workspace…" : "Explore Demo Workspace (Instant Access)"}
-    </button>
-  );
-}
-
 export function AppAccessBoundary({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const { user, loading, refresh } = useAuth();
-  const isPublic = pathname === "/" || pathname === "/login" || pathname === "/help" || pathname === "/blogs" || pathname.startsWith("/blogs/");
+  const isPublic = pathname === "/" || pathname === "/login";
 
   if (isPublic) return <>{children}</>;
 
   if (loading) {
     return (
       <div style={{ minHeight: "100vh", display: "flex", justifyContent: "center", alignItems: "center", gap: "12px", color: "var(--text-secondary)" }}>
-        <span style={{ width: "16px", height: "16px", border: "2px solid rgba(99,102,241,0.2)", borderTopColor: "#6366f1", borderRadius: "50%", animation: "spin 0.7s linear infinite" }} />
+        <span style={{ width: "16px", height: "16px", border: "2px solid var(--border-subtle)", borderTopColor: "var(--accent-primary)", borderRadius: "50%", animation: "spin 0.7s linear infinite" }} />
         <span>Loading workspace…</span>
       </div>
     );
@@ -89,10 +58,8 @@ export function AppAccessBoundary({ children }: { children: ReactNode }) {
           <h1>Welcome to Loopdesk</h1>
           <p className="login-copy">Sign in to access your customer operations copilot, policy documents, and automated email workflows.</p>
           <GoogleSignIn />
-          <div className="login-divider">or explore immediately</div>
-          <DemoSignInButton onSignedIn={() => void refresh()} />
           <p style={{ marginTop: "20px", fontSize: "11px", color: "var(--text-muted)" }}>
-            256-bit encrypted session cookie · OAuth 2.0 verified
+            Create a free workspace or sign in with Google.
           </p>
         </div>
       </main>
@@ -114,43 +81,28 @@ export function BrandMark({ size = 32, className = "" }: { size?: number; classN
       }}
       aria-hidden="true"
     >
-      <svg
-        viewBox="0 0 32 32"
-        fill="none"
-        style={{ width: "100%", height: "100%" }}
-      >
+      <svg viewBox="0 0 32 32" fill="none" style={{ width: "100%", height: "100%" }}>
         <defs>
-          <linearGradient id="bm-grad" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stop-color="#818cf8" />
-            <stop offset="50%" stop-color="#6366f1" />
-            <stop offset="100%" stop-color="#06b6d4" />
+          <linearGradient id="loopdesk-mark" x1="4" y1="3" x2="29" y2="29" gradientUnits="userSpaceOnUse">
+            <stop stopColor="#f4f4f5" />
+            <stop offset="1" stopColor="#8b8d91" />
           </linearGradient>
         </defs>
-        <path
-          d="M10 16c0-3.314 2.686-6 6-6s6 2.686 6 6-2.686 6-6 6"
-          stroke="url(#bm-grad)"
-          strokeWidth="2.8"
-          strokeLinecap="round"
-        />
-        <path
-          d="M22 16c0 3.314-2.686 6-6 6s-6-2.686-6-6 2.686-6 6-6"
-          stroke="url(#bm-grad)"
-          strokeWidth="2.8"
-          strokeLinecap="round"
-          strokeDasharray="14 12"
-        />
-        <circle cx="16" cy="16" r="2.4" fill="#38bdf8" />
+        <rect x="2.75" y="2.75" width="26.5" height="26.5" rx="9" fill="#26272a" stroke="#ffffff" strokeOpacity=".16" />
+        <path d="M11 8.5v15h10" stroke="url(#loopdesk-mark)" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+        <path d="M16.5 10.5h4a3.25 3.25 0 1 1 0 6.5h-4" stroke="url(#loopdesk-mark)" strokeWidth="2.1" strokeLinecap="round" />
+        <circle cx="21.5" cy="21.5" r="1.15" fill="#e4e4e7" />
       </svg>
     </span>
   );
 }
 
-export type NavSection = "home" | "documents" | "ask" | "workflows" | "approvals" | "profile" | "help" | "dashboard" | "blogs";
+export type NavSection = "home" | "documents" | "ask" | "workflows" | "approvals" | "profile" | "dashboard";
 
 const sidebarNavItems: { href: string; label: string; id: NavSection }[] = [
   { href: "/dashboard", label: "Analytics", id: "dashboard" },
   { href: "/workflows", label: "Workflows", id: "workflows" },
-  { href: "/approvals", label: "Review Queue", id: "approvals" },
+  { href: "/approvals", label: "Email inbox", id: "approvals" },
   { href: "/documents", label: "Knowledge Base", id: "documents" },
   { href: "/ask", label: "Policy Copilot", id: "ask" },
 ];
@@ -223,9 +175,6 @@ export function DashboardLayout({
                 className={`sidebar-nav-item ${isActive ? "active" : ""}`}
               >
                 <span>{item.label}</span>
-                {item.id === "workflows" && (
-                  <span className="sidebar-item-badge">Trace</span>
-                )}
               </Link>
             );
           })}
@@ -293,7 +242,7 @@ export function DashboardLayout({
                   referrerPolicy="no-referrer"
                 />
               ) : (
-                <span style={{ width: "20px", height: "20px", borderRadius: "50%", background: "#6366f1", display: "grid", placeItems: "center", fontSize: "11px", fontWeight: 700 }}>
+                <span style={{ width: "20px", height: "20px", borderRadius: "50%", color: "var(--text-inverse)", background: "var(--accent-primary)", display: "grid", placeItems: "center", fontSize: "11px", fontWeight: 700 }}>
                   {(user?.name || user?.email || "U").slice(0, 1).toUpperCase()}
                 </span>
               )}
@@ -344,8 +293,8 @@ export function Nav({ active }: { active?: NavSection }) {
           <Link href="/dashboard" className={pathname === "/dashboard" ? "nav-link active" : "nav-link"}>
             Dashboard
           </Link>
-          <Link href="/blogs" className={pathname === "/blogs" || pathname.startsWith("/blogs/") ? "nav-link active" : "nav-link"}>
-            Blogs
+          <Link href={pathname === "/" ? "#how-it-works" : "/#how-it-works"} className="nav-link">
+            How it works
           </Link>
         </nav>
         <div className="nav-actions">
@@ -370,7 +319,7 @@ export function Nav({ active }: { active?: NavSection }) {
             </Link>
           ) : (
             <Link href="/login" className="button-primary" style={{ padding: "8px 16px", fontSize: "12.5px" }}>
-              Sign in <span>↗</span>
+              Create account <span>↗</span>
             </Link>
           )}
         </div>
@@ -382,7 +331,7 @@ export function Nav({ active }: { active?: NavSection }) {
 export function SectionLabel({ children }: { children: ReactNode }) {
   return (
     <div style={{ display: "flex", alignItems: "center", gap: "10px", color: "var(--text-muted)", fontSize: "11px", fontWeight: 700, letterSpacing: "0.12em", textTransform: "uppercase", marginBottom: "16px" }}>
-      <span style={{ width: "7px", height: "7px", borderRadius: "50%", background: "#6366f1" }} />
+      <span style={{ width: "7px", height: "7px", borderRadius: "50%", background: "var(--accent-primary)" }} />
       <span>{children}</span>
       <span style={{ height: "1px", flex: 1, background: "linear-gradient(90deg, rgba(255,255,255,0.1), transparent)" }} />
     </div>

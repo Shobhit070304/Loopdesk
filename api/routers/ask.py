@@ -1,17 +1,28 @@
-import os
-import asyncio
-from datetime import datetime, timezone
 from typing import List, Optional
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
-import httpx
-from core.config import EMBEDDING_MODEL
+from core.config import FREE_MONTHLY_POLICY_QUESTIONS
 from core.security import workspace_id
-from services.ai import client, generate_embedding, generate_chat_response_groq
+from core.sql import query as sql_query
+from services.ai import generate_embedding, generate_chat_response_groq
 from services.search import hybrid_search
 from services.cache import cache_key, check_semantic_cache, save_to_cache
 
 router = APIRouter(tags=["Policy Copilot"])
+
+
+async def _record_policy_question(app, workspace: str) -> None:
+    """Atomically enforce and record one uncached question for this workspace."""
+    async with app.state.pool.acquire() as conn:
+        async with conn.transaction():
+            await conn.fetchval(sql_query("email.lock_policy_query_usage"), workspace)
+            query_count = await conn.fetchval(sql_query("email.count_monthly_policy_queries"), workspace)
+            if query_count >= FREE_MONTHLY_POLICY_QUESTIONS:
+                raise HTTPException(
+                    status_code=429,
+                    detail=f"Free plan limit reached: {FREE_MONTHLY_POLICY_QUESTIONS} policy questions per month.",
+                )
+            await conn.execute(sql_query("email.record_policy_query"), workspace)
 
 class ChatMessage(BaseModel):
     role: str
@@ -32,35 +43,6 @@ async def ask_rag(request: Request, body: AskRequest):
         raise HTTPException(status_code=422, detail="A non-empty question is required.")
     if len(query_text) > 1000:
         raise HTTPException(status_code=422, detail="Question must be 1,000 characters or fewer.")
-
-    # Portfolio limits: 10 queries/minute speed throttle, 50 queries/day per account
-    if getattr(app.state, "redis", None):
-        try:
-            minute_str = datetime.now(timezone.utc).strftime("%Y-%m-%d-%H-%M")
-            minute_ask_key = f"limit:ask:min:{active_workspace}:{minute_str}"
-            current_min_count = await app.state.redis.incr(minute_ask_key)
-            if current_min_count == 1:
-                await app.state.redis.expire(minute_ask_key, 120)
-            if current_min_count > 10:
-                raise HTTPException(
-                    status_code=429,
-                    detail="Rate limit exceeded: Maximum 10 questions per minute. Please slow down."
-                )
-
-            today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-            daily_ask_key = f"limit:ask:daily:{active_workspace}:{today_str}"
-            current_ask_count = await app.state.redis.incr(daily_ask_key)
-            if current_ask_count == 1:
-                await app.state.redis.expire(daily_ask_key, 86400 * 2)
-            if current_ask_count > 50:
-                raise HTTPException(
-                    status_code=429,
-                    detail="Daily AI query limit reached (50 questions/day for this portfolio demo). Please try again tomorrow."
-                )
-        except HTTPException:
-            raise
-        except Exception as redis_limit_err:
-            print(f"[LIMIT WARNING] Redis ask limit check skipped: {redis_limit_err}")
 
     has_history = bool(body.history and len(body.history) > 0)
 
@@ -87,7 +69,8 @@ async def ask_rag(request: Request, body: AskRequest):
     try:
         raw_embedding = await generate_embedding(query_text)
     except Exception as e:
-        raise HTTPException(status_code=502, detail=f"Embedding failed: {str(e)}")
+        print(f"[ASK EMBEDDING ERROR] {type(e).__name__}: {e}")
+        raise HTTPException(status_code=502, detail="The search service could not prepare this question. Please try again.") from e
 
     # 3. L2 Semantic Cache Check (pgvector cosine similarity >= 0.95)
     if not has_history:
@@ -109,10 +92,21 @@ async def ask_rag(request: Request, body: AskRequest):
             print(f"[CACHE WARNING] L2 semantic cache check skipped: {l2_err}")
 
     # 4. Cache Miss - Hybrid Search
-    retrieval_result = await hybrid_search(app, query_text, top_k=3, workspace=active_workspace, raw_embedding=raw_embedding)
+    try:
+        retrieval_result = await hybrid_search(app, query_text, top_k=3, workspace=active_workspace, raw_embedding=raw_embedding)
+    except Exception as error:
+        print(f"[ASK RETRIEVAL ERROR] {type(error).__name__}: {error}")
+        raise HTTPException(status_code=503, detail="Policy search is temporarily unavailable. Please try again.") from error
     retrieved_docs = retrieval_result.get("results", [])
 
     if not retrieved_docs:
+        try:
+            await _record_policy_question(app, active_workspace)
+        except HTTPException:
+            raise
+        except Exception as error:
+            print(f"[ASK QUOTA ERROR] {type(error).__name__}: {error}")
+            raise HTTPException(status_code=503, detail="Your question could not be recorded. Please try again.") from error
         return {
             "query": query_text,
             "answer": "No relevant documents found in knowledge base.",
@@ -152,10 +146,14 @@ async def ask_rag(request: Request, body: AskRequest):
     ]
 
     try:
+        # Enforce the same monthly allowance even when Redis is unavailable.
+        await _record_policy_question(app, active_workspace)
         generated_text = await generate_chat_response_groq(messages)
+    except HTTPException:
+        raise
     except Exception as groq_err:
         print(f"[ASK GROQ ERROR] {groq_err}")
-        raise HTTPException(status_code=502, detail=f"LLM generation failed: {str(groq_err)}")
+        raise HTTPException(status_code=502, detail="The AI service could not answer right now. Please try again.") from groq_err
 
     if getattr(app.state, "redis", None):
         try:

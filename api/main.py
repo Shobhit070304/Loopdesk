@@ -8,7 +8,7 @@ from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from core.config import IS_PRODUCTION, CORS_ORIGINS, AUTH_SECRET
 from core.database import lifespan
-from routers import auth, documents, workflows, executions, ask, webhooks, analytics
+from routers import auth, documents, workflows, executions, ask, analytics, email
 
 app = FastAPI(
     title="Loopdesk",
@@ -22,8 +22,6 @@ app = FastAPI(
 async def require_signed_session(request: Request, call_next):
     if (
         request.url.path in {"/health", "/ready", "/auth/google/verify", "/docs", "/redoc", "/openapi.json"}
-        or request.url.path.startswith("/api/webhooks/")
-        or request.url.path.startswith("/webhooks/")
         or request.method == "OPTIONS"
     ):
         return await call_next(request)
@@ -48,10 +46,10 @@ async def require_signed_session(request: Request, call_next):
 
 @app.exception_handler(Exception)
 async def global_exception_handler(request: Request, exc: Exception):
-    print(f"[UNHANDLED EXCEPTION] {request.method} {request.url.path}: {exc}")
+    print(f"[UNHANDLED EXCEPTION] {request.method} {request.url.path}: {type(exc).__name__}: {exc}")
     return JSONResponse(
         status_code=500,
-        content={"detail": f"Server processing error: {str(exc)}"}
+        content={"detail": "The server could not complete this request. Please try again."}
     )
 
 app.add_middleware(
@@ -68,5 +66,5 @@ app.include_router(documents.router)
 app.include_router(workflows.router)
 app.include_router(executions.router)
 app.include_router(ask.router)
-app.include_router(webhooks.router)
 app.include_router(analytics.router)
+app.include_router(email.router)

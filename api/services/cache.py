@@ -1,4 +1,5 @@
 import hashlib
+from core.sql import query
 
 def cache_key(workspace: str, query: str) -> str:
     digest = hashlib.sha256(query.strip().encode()).hexdigest()
@@ -10,17 +11,7 @@ async def check_semantic_cache(app, workspace: str, query_embedding: list, thres
     query_vec_str = "[" + ",".join(map(str, query_embedding)) + "]"
 
     async with app.state.pool.acquire() as conn:
-        row = await conn.fetchrow("""
-            SELECT query_hash, response, similarity
-            FROM (
-                SELECT query_hash, response, (1 - (embedding <=> $1::vector)) AS similarity
-                FROM semantic_cache
-                WHERE workspace_id = $2
-            ) as sub
-            WHERE similarity >= $3
-            ORDER BY similarity DESC
-            LIMIT 1
-        """, query_vec_str, workspace, threshold)
+        row = await conn.fetchrow(query("cache.find_semantic_answer"), query_vec_str, workspace, threshold)
 
         if row:
             query_hash = row["query_hash"]
@@ -43,11 +34,7 @@ async def save_to_cache(app, workspace: str, query_text: str, query_embedding: l
     query_vec_str = "[" + ",".join(map(str, query_embedding)) + "]"
 
     async with app.state.pool.acquire() as conn:
-        await conn.execute("""
-            INSERT INTO semantic_cache(query_hash, query_text, embedding, response, workspace_id)
-            VALUES($1, $2, $3::vector, $4, $5)
-            ON CONFLICT (query_hash) DO NOTHING;
-        """, q_hash, query_text.strip(), query_vec_str, llm_response, workspace)
+        await conn.execute(query("cache.save_semantic_answer"), q_hash, query_text.strip(), query_vec_str, llm_response, workspace)
 
     if getattr(app.state, "redis", None):
         try:
@@ -59,7 +46,7 @@ async def save_to_cache(app, workspace: str, query_text: str, query_embedding: l
 async def invalidate_workspace_cache(app, workspace: str):
     """Flushes cached answers when new documents are added or removed."""
     async with app.state.pool.acquire() as conn:
-        await conn.execute("DELETE FROM semantic_cache WHERE workspace_id = $1", workspace)
+        await conn.execute(query("cache.invalidate_workspace_cache"), workspace)
 
     if getattr(app.state, "redis", None):
         try:

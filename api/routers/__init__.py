@@ -1,4 +1,4 @@
-from routers import auth, documents, workflows, executions, ask, webhooks, analytics
+from routers import analytics, ask, auth, documents, email, executions, workflows
 
 __all__ = [
     "auth",
@@ -6,6 +6,6 @@ __all__ = [
     "workflows",
     "executions",
     "ask",
-    "webhooks",
+    "email",
     "analytics",
 ]

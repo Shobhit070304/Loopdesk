@@ -4,363 +4,57 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { DashboardLayout } from "../components";
 
-type AnalyticsData = {
-  summary: {
-    total_runs: number;
-    workflows_count: number;
-    documents_indexed: number;
-    chunks_stored: number;
-    automation_rate_pct: number;
-  };
-  resolution: {
-    auto_executed: number;
-    approved: number;
-    rejected: number;
-    pending_review: number;
-    failed: number;
-  };
-  performance: {
-    cache_hit_rate_pct: number;
-    cache_hits_l1: number;
-    cache_hits_l2_semantic: number;
-    llm_calls: number;
-    avg_cache_latency_ms: number;
-    avg_llm_latency_ms: number;
-    latency_reduction_pct: number;
-    estimated_tokens_saved: number;
-    estimated_dollars_saved: number;
-  };
-  timeline: { date: string; count: number }[];
-};
+type Metrics = { summary: { total_email_requests: number; pending_review: number; replies_sent: number; failed: number; documents: number; workflows: number }; recent_email_activity: { date: string; count: number }[] };
+type EmailItem = { id: number; from: string; subject: string; status: string; received_at: string };
+type Settings = { connected: boolean; inbound_address?: string | null };
 
-export default function AnalyticsDashboardPage() {
-  const [data, setData] = useState<AnalyticsData | null>(null);
+export default function DashboardPage() {
+  const [metrics, setMetrics] = useState<Metrics | null>(null);
+  const [emails, setEmails] = useState<EmailItem[]>([]);
+  const [settings, setSettings] = useState<Settings | null>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
 
-  const loadMetrics = useCallback(async () => {
+  const load = useCallback(async (quiet = false) => {
+    if (quiet) setRefreshing(true); else setLoading(true);
     try {
-      setLoading(true);
-      const res = await fetch("/api/backend/analytics");
-      if (!res.ok) throw new Error("Could not load telemetry metrics.");
-      const json = await res.json();
-      setData(json);
-      setError("");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load analytics.");
-    } finally {
-      setLoading(false);
-    }
+      const responses = await Promise.all([
+        fetch("/api/backend/analytics", { cache: "no-store" }),
+        fetch("/api/backend/customer-emails?limit=5", { cache: "no-store" }),
+        fetch("/api/backend/email/settings", { cache: "no-store" }),
+      ]);
+      if (responses.some((response) => !response.ok)) throw new Error("Could not load workspace data.");
+      const [metricsData, emailData, settingsData] = await Promise.all(responses.map((response) => response.json()));
+      setMetrics(metricsData); setEmails(emailData); setSettings(settingsData); setError("");
+    } catch (reason) { setError(reason instanceof Error ? reason.message : "Could not load workspace data."); }
+    finally { setLoading(false); setRefreshing(false); }
   }, []);
 
-  useEffect(() => {
-    void loadMetrics();
-  }, [loadMetrics]);
+  useEffect(() => { void load(); }, [load]);
+  const stats = metrics?.summary;
+  const bars = metrics?.recent_email_activity || [];
+  const maxDay = Math.max(1, ...bars.map((item) => item.count));
 
-  return (
-    <DashboardLayout
-      active="dashboard"
-      title="Analytics & Telemetry"
-      subtitle="Unified operational velocity, resolution rates, and dual-tier cache efficiency."
-      actions={
-        <div style={{ display: "flex", gap: "10px", alignItems: "center" }}>
-          <button
-            onClick={() => void loadMetrics()}
-            className="btn-secondary"
-            style={{ padding: "7px 13px", fontSize: "12px" }}
-          >
-            ↻ Refresh Data
-          </button>
-          <Link
-            href="/workflows"
-            className="button-primary"
-            style={{ padding: "7px 14px", fontSize: "12px" }}
-          >
-            <span>+</span> Create Workflow
-          </Link>
-        </div>
-      }
-    >
-      {error && (
-        <div className="inline-error" style={{ marginBottom: "20px" }}>
-          {error}
-        </div>
-      )}
-
-      {loading && !data ? (
-        <div style={{ padding: "80px 0", textAlign: "center", color: "var(--text-secondary)" }}>
-          <span style={{ display: "inline-block", width: "20px", height: "20px", border: "2px solid rgba(99,102,241,0.2)", borderTopColor: "#6366f1", borderRadius: "50%", animation: "spin 0.7s linear infinite", marginRight: "12px", verticalAlign: "middle" }} />
-          <span>Aggregating real-time telemetry from Redis L1 and pgvector...</span>
-        </div>
-      ) : data ? (
-        <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
-          {/* ── 1. PRIMARY OPERATIONAL METRICS ──────────────────────── */}
-          <div className="hero-stats-grid">
-            {/* Automation Rate */}
-            <div className="metric-card">
-              <div className="metric-header">
-                <span className="metric-label">Autonomous Resolution Rate</span>
-                <span className="metric-icon">🛡</span>
-              </div>
-              <div className="metric-value-row">
-                <span className="metric-value">{data.summary.automation_rate_pct}%</span>
-                <span className="metric-badge emerald">
-                  {data.resolution.auto_executed} auto-executed
-                </span>
-              </div>
-              <p className="metric-description">
-                Queries evaluated above confidence threshold without requiring human review.
-              </p>
-              <div className="progress-bar-bg">
-                <div
-                  className="progress-bar-fill"
-                  style={{ width: `${Math.max(5, data.summary.automation_rate_pct)}%` }}
-                />
-              </div>
-            </div>
-
-            {/* Latency Reduction */}
-            <div className="metric-card">
-              <div className="metric-header">
-                <span className="metric-label">Avg Latency Reduction</span>
-                <span className="metric-icon">⚡</span>
-              </div>
-              <div className="metric-value-row">
-                <span className="metric-value">{data.performance.latency_reduction_pct}%</span>
-                <span className="metric-badge cyan">
-                  {data.performance.avg_cache_latency_ms}ms avg cache
-                </span>
-              </div>
-              <p className="metric-description">
-                Sub-second resolution via L1 Redis and L2 pgvector vs {data.performance.avg_llm_latency_ms}ms fresh LLM.
-              </p>
-              <div className="progress-bar-bg">
-                <div
-                  className="progress-bar-fill"
-                  style={{ width: `${Math.max(5, data.performance.latency_reduction_pct)}%` }}
-                />
-              </div>
-            </div>
-
-            {/* Avoided Cloud Spend */}
-            <div className="metric-card">
-              <div className="metric-header">
-                <span className="metric-label">Avoided Token Compute</span>
-                <span className="metric-icon">✦</span>
-              </div>
-              <div className="metric-value-row">
-                <span className="metric-value">${data.performance.estimated_dollars_saved.toFixed(2)}</span>
-                <span className="metric-badge emerald">
-                  ~{(data.performance.estimated_tokens_saved / 1000).toFixed(0)}k tokens
-                </span>
-              </div>
-              <p className="metric-description">
-                Cumulative cloud inference dollars saved by caching recurring customer inquiries.
-              </p>
-              <div className="progress-bar-bg">
-                <div
-                  className="progress-bar-fill"
-                  style={{
-                    width: `${Math.min(100, Math.max(8, data.performance.cache_hit_rate_pct))}%`,
-                    background: "linear-gradient(90deg, #06b6d4, #10b981)",
-                  }}
-                />
-              </div>
-            </div>
-
-            {/* Dual-Tier Cache Hit Rate */}
-            <div className="metric-card">
-              <div className="metric-header">
-                <span className="metric-label">Cache Hit Rate</span>
-                <span className="metric-icon">🧠</span>
-              </div>
-              <div className="metric-value-row">
-                <span className="metric-value">{data.performance.cache_hit_rate_pct}%</span>
-                <span className="metric-badge amber">
-                  {data.performance.cache_hits_l1 + data.performance.cache_hits_l2_semantic} hits
-                </span>
-              </div>
-              <p className="metric-description">
-                {data.performance.cache_hits_l1} exact Redis + {data.performance.cache_hits_l2_semantic} semantic vector hits.
-              </p>
-              <div className="progress-bar-bg">
-                <div
-                  className="progress-bar-fill"
-                  style={{ width: `${Math.max(5, data.performance.cache_hit_rate_pct)}%` }}
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* ── 2. VELOCITY CHART & RESOLUTION BREAKDOWN ─────────────── */}
-          <div style={{ display: "grid", gridTemplateColumns: "1.6fr 1fr", gap: "20px" }}>
-            {/* 7-Day Velocity Bar Chart */}
-            <div className="card" style={{ padding: "24px" }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "18px" }}>
-                <div>
-                  <h3 style={{ margin: 0, fontSize: "16px", color: "#ffffff" }}>7-Day Operational Velocity</h3>
-                  <p style={{ margin: "4px 0 0", fontSize: "12px", color: "var(--text-secondary)" }}>
-                    Daily inbound email inquiries processed across active workflows.
-                  </p>
-                </div>
-                <span style={{ fontSize: "11px", color: "var(--text-muted)", fontFamily: "var(--font-mono)" }}>
-                  Total events: {data.summary.total_runs}
-                </span>
-              </div>
-
-              <div style={{ display: "flex", alignItems: "flex-end", gap: "14px", height: "160px", padding: "10px 0", borderBottom: "1px solid var(--border-subtle)" }}>
-                {data.timeline.map((point) => {
-                  const maxVal = Math.max(...data.timeline.map((t) => t.count), 1);
-                  const heightPct = Math.max(12, Math.round((point.count / maxVal) * 100));
-                  return (
-                    <div key={point.date} style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", gap: "8px", height: "100%", justifyContent: "flex-end" }}>
-                      <span style={{ fontSize: "11px", color: "var(--text-secondary)", fontWeight: 600 }}>{point.count}</span>
-                      <div
-                        style={{
-                          width: "100%",
-                          maxWidth: "36px",
-                          height: `${heightPct}%`,
-                          borderRadius: "6px 6px 0 0",
-                          background: "linear-gradient(180deg, #6366f1 0%, #312e81 100%)",
-                          border: "1px solid rgba(99,102,241,0.4)",
-                        }}
-                      />
-                      <span style={{ fontSize: "10px", color: "var(--text-muted)", whiteSpace: "nowrap" }}>
-                        {point.date.slice(5)}
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Resolution Breakdown */}
-            <div className="card" style={{ padding: "24px", display: "flex", flexDirection: "column", gap: "14px" }}>
-              <h3 style={{ margin: 0, fontSize: "16px", color: "#ffffff" }}>Resolution Breakdown</h3>
-              <div style={{ display: "flex", flexDirection: "column", gap: "10px", marginTop: "4px" }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: "13px" }}>
-                  <span style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                    <span style={{ width: "8px", height: "8px", borderRadius: "50%", background: "#10b981" }} />
-                    <span style={{ color: "var(--text-secondary)" }}>Auto-Executed:</span>
-                  </span>
-                  <strong style={{ color: "#ffffff" }}>{data.resolution.auto_executed}</strong>
-                </div>
-
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: "13px" }}>
-                  <span style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                    <span style={{ width: "8px", height: "8px", borderRadius: "50%", background: "#38bdf8" }} />
-                    <span style={{ color: "var(--text-secondary)" }}>Accepted via Review:</span>
-                  </span>
-                  <strong style={{ color: "#ffffff" }}>{data.resolution.approved}</strong>
-                </div>
-
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: "13px" }}>
-                  <span style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                    <span style={{ width: "8px", height: "8px", borderRadius: "50%", background: "#f59e0b" }} />
-                    <span style={{ color: "var(--text-secondary)" }}>Pending Review:</span>
-                  </span>
-                  <strong style={{ color: "#fbbf24" }}>{data.resolution.pending_review}</strong>
-                </div>
-
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: "13px" }}>
-                  <span style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                    <span style={{ width: "8px", height: "8px", borderRadius: "50%", background: "#f43f5e" }} />
-                    <span style={{ color: "var(--text-secondary)" }}>Rejected Inquiries:</span>
-                  </span>
-                  <strong style={{ color: "#ffffff" }}>{data.resolution.rejected}</strong>
-                </div>
-
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: "13px" }}>
-                  <span style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                    <span style={{ width: "8px", height: "8px", borderRadius: "50%", background: "#64748b" }} />
-                    <span style={{ color: "var(--text-secondary)" }}>Failed Actions:</span>
-                  </span>
-                  <strong style={{ color: "var(--text-muted)" }}>{data.resolution.failed}</strong>
-                </div>
-              </div>
-
-              <Link href="/approvals" className="button-secondary" style={{ marginTop: "auto", justifyContent: "center", fontSize: "12.5px" }}>
-                Open Review Queue ({data.resolution.pending_review} pending) <span>→</span>
-              </Link>
-            </div>
-          </div>
-
-          {/* ── 3. DUAL-TIER CACHE BREAKDOWN ─────────────────────────── */}
-          <div className="cache-tier-grid">
-            <div className="cache-tier-card highlight">
-              <div className="cache-tier-header">
-                <div className="cache-tier-title">
-                  <span>⚡</span> L1 In-Memory Exact Cache
-                </div>
-                <span className="cache-tier-badge l1">~10ms</span>
-              </div>
-              <div style={{ fontSize: "32px", fontWeight: 700, color: "#ffffff" }}>
-                {data.performance.cache_hits_l1}
-                <small style={{ fontSize: "13px", color: "var(--text-muted)", marginLeft: "8px", fontWeight: 400 }}>hits</small>
-              </div>
-              <p style={{ margin: 0, fontSize: "12.5px", color: "var(--text-secondary)", lineHeight: 1.6 }}>
-                SHA-256 exact match hash lookups in Redis. Bypasses models completely for repeated identical inquiries.
-              </p>
-            </div>
-
-            <div className="cache-tier-card">
-              <div className="cache-tier-header">
-                <div className="cache-tier-title">
-                  <span>🧠</span> L2 Semantic Vector Cache
-                </div>
-                <span className="cache-tier-badge l2">~45ms</span>
-              </div>
-              <div style={{ fontSize: "32px", fontWeight: 700, color: "#ffffff" }}>
-                {data.performance.cache_hits_l2_semantic}
-                <small style={{ fontSize: "13px", color: "var(--text-muted)", marginLeft: "8px", fontWeight: 400 }}>hits</small>
-              </div>
-              <p style={{ margin: 0, fontSize: "12.5px", color: "var(--text-secondary)", lineHeight: 1.6 }}>
-                768-dim cosine similarity search in PostgreSQL pgvector. Matches semantic intent across varied phrasing.
-              </p>
-            </div>
-
-            <div className="cache-tier-card">
-              <div className="cache-tier-header">
-                <div className="cache-tier-title">
-                  <span>✦</span> Fresh Frontier AI Inference
-                </div>
-                <span className="cache-tier-badge llm">~{data.performance.avg_llm_latency_ms}ms</span>
-              </div>
-              <div style={{ fontSize: "32px", fontWeight: 700, color: "#ffffff" }}>
-                {data.performance.llm_calls}
-                <small style={{ fontSize: "13px", color: "var(--text-muted)", marginLeft: "8px", fontWeight: 400 }}>calls</small>
-              </div>
-              <p style={{ margin: 0, fontSize: "12.5px", color: "var(--text-secondary)", lineHeight: 1.6 }}>
-                Novel inquiries evaluated over policy passages using Gemini 2.5 Flash with Groq Llama 3.3 fallback.
-              </p>
-            </div>
-          </div>
-
-          {/* ── 4. INFRASTRUCTURE & KNOWLEDGE STATUS STRIP ────────────── */}
-          <div className="card" style={{ padding: "18px 24px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: "20px", flexWrap: "wrap", fontSize: "12.5px" }}>
-            <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-              <span style={{ width: "8px", height: "8px", borderRadius: "50%", background: "#10b981", boxShadow: "0 0 6px #10b981" }} />
-              <span style={{ color: "var(--text-secondary)" }}>Indexed Policies:</span>
-              <strong style={{ color: "#ffffff" }}>{data.summary.documents_indexed} files ({data.summary.chunks_stored} passages)</strong>
-            </div>
-
-            <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-              <span style={{ color: "var(--text-secondary)" }}>Workflows:</span>
-              <strong style={{ color: "#ffffff" }}>{data.summary.workflows_count} active webhooks</strong>
-            </div>
-
-            <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-              <span style={{ color: "var(--text-secondary)" }}>Models:</span>
-              <span style={{ color: "#38bdf8", fontFamily: "var(--font-mono)" }}>gemini-2.5-flash / llama-3.3</span>
-            </div>
-
-            <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-              <span style={{ color: "var(--text-secondary)" }}>Vector Dim:</span>
-              <span style={{ color: "#a5b4fc", fontFamily: "var(--font-mono)" }}>768-dim pgvector</span>
-            </div>
-          </div>
-        </div>
-      ) : null}
-    </DashboardLayout>
-  );
+  return <DashboardLayout active="dashboard" title="Overview" subtitle="Your email support workspace, at a glance." actions={<button className="button-secondary" onClick={() => void load(true)} disabled={refreshing}>{refreshing ? "Refreshing…" : "Refresh"}</button>}>
+    {error && <div className="inline-error" role="alert">{error}</div>}
+    {!loading && settings && !settings.connected && <section className="setup-banner"><div><span className="setup-banner-icon">✳</span><div><strong>Connect your support inbox to get started</strong><p>Add a Resend inbox and create your email workflow to start processing customer messages.</p></div></div><Link href="/profile" className="button-primary">Set up email <span>→</span></Link></section>}
+    {loading && !metrics ? <div className="settings-card dashboard-loading">Loading workspace…</div> : stats && <>
+      <div className="dashboard-stat-grid">
+        <article className="dashboard-stat-card"><span>Customer emails</span><strong>{stats.total_email_requests}</strong><small>Received and processed</small></article>
+        <article className="dashboard-stat-card"><span>Waiting for review</span><strong>{stats.pending_review}</strong><small>Needs a human decision</small></article>
+        <article className="dashboard-stat-card"><span>Replies sent</span><strong>{stats.replies_sent}</strong><small>Sent through Resend</small></article>
+        <article className="dashboard-stat-card"><span>Policy documents</span><strong>{stats.documents}</strong><small>Available to the workflow</small></article>
+      </div>
+      <div className="dashboard-content-grid">
+        <section className="settings-card activity-card"><div className="settings-card-heading"><div><div className="settings-kicker">LAST 7 DAYS</div><h2>Incoming email</h2></div><span className="settings-muted">Actual received messages</span></div>
+          {bars.length ? <div className="activity-bars">{bars.map((item) => <div className="activity-day" key={item.date} title={`${item.count} emails`}><div className="activity-bar-track"><span style={{ height: `${Math.max(item.count ? 10 : 2, item.count / maxDay * 100)}%` }} /></div><small>{new Date(`${item.date}T00:00:00`).toLocaleDateString(undefined, { weekday: "short" })}</small></div>)}</div> : <div className="empty-activity"><span>No emails in the last seven days</span><small>Messages will appear here as soon as your inbox receives them.</small></div>}
+        </section>
+        <section className="settings-card recent-email-card"><div className="settings-card-heading"><div><div className="settings-kicker">CUSTOMER EMAIL</div><h2>Recent requests</h2></div><Link href="/approvals" className="quiet-link">Open inbox →</Link></div>
+          {emails.length ? <div className="recent-email-list">{emails.map((item) => <Link className="recent-email-row" href="/approvals" key={item.id}><span className="email-avatar">{item.from.slice(0, 1).toUpperCase()}</span><span className="recent-email-copy"><strong>{item.subject || "(no subject)"}</strong><small>{item.from} · {new Date(item.received_at).toLocaleDateString()}</small></span><span className={`status-dot status-${item.status === "pending_review" ? "pending" : item.status.includes("failed") ? "failed" : "done"}`} /></Link>)}</div> : <div className="empty-activity"><span>No customer requests yet</span><small>Once connected, new customer emails will show here.</small></div>}
+        </section>
+      </div>
+      <section className="dashboard-next-steps"><div><strong>Workspace setup</strong><span>{settings?.connected ? "Resend inbox connected" : "Connect a Resend inbox"}</span><span>{stats.workflows ? "Email workflow ready" : "Create your email workflow"}</span><span>{stats.documents ? `${stats.documents} policy document${stats.documents === 1 ? "" : "s"} uploaded` : "Upload a policy document"}</span></div><nav><Link href="/workflows">Workflow</Link><Link href="/documents">Knowledge base</Link><Link href="/profile">Account & limits</Link></nav></section>
+    </>}
+  </DashboardLayout>;
 }

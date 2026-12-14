@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { BrandMark, DemoSignInButton } from "../components";
+import { BrandMark } from "../components";
 import { GoogleSignIn } from "./GoogleSignIn";
 
 export default function LoginPage() {
@@ -17,31 +17,25 @@ export default function LoginPage() {
           <BrandMark size={48} />
         </div>
 
-        <span style={{ fontSize: "11px", fontWeight: 700, color: "#818cf8", letterSpacing: "0.14em", textTransform: "uppercase" }}>
+        <span style={{ fontSize: "11px", fontWeight: 700, color: "var(--text-secondary)", letterSpacing: "0.14em", textTransform: "uppercase" }}>
           CUSTOMER OPERATIONS PLATFORM
         </span>
-        <h1>Welcome Back</h1>
+        <h1>Create your account</h1>
         <p className="login-copy">
-          Sign in with your Google account to access your workflows, policy documents, and review queue.
+          Create an account or sign in with Google to set up your email support workspace.
         </p>
 
         {/* Google OAuth Component */}
         <GoogleSignIn />
 
-        <div className="login-divider">or explore immediately</div>
-
-        {/* 1-Click Demo Workspace Access for Recruiters & Evaluators */}
-        <DemoSignInButton />
-
         <p style={{ margin: "20px 0 0", fontSize: "11.5px", color: "var(--text-muted)" }}>
-          Secure session cookies · Powered by Google OAuth & JWT
+          Secure, signed session · Google verifies your account
         </p>
       </div>
 
       <div style={{ marginTop: "24px", fontSize: "12.5px", color: "var(--text-secondary)" }}>
-        <Link href="/" style={{ color: "#a5b4fc" }}>← Back to home</Link>
+        <Link href="/" style={{ color: "var(--text-primary)" }}>← Back to home</Link>
         <span style={{ margin: "0 10px", color: "var(--border-subtle)" }}>•</span>
-        <Link href="/help" style={{ color: "#a5b4fc" }}>Read documentation ↗</Link>
       </div>
     </main>
   );
