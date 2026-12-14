@@ -1,16 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { GoogleSignIn } from "./login/GoogleSignIn";
 
-export type UserProfile = {
-  sub: string;
-  email: string;
-  name: string;
-  picture?: string;
-};
+export type UserProfile = { sub: string; email: string; name: string; picture?: string };
 type AuthState = { user: UserProfile | null; loading: boolean; refresh: () => Promise<void> };
 const AuthContext = createContext<AuthState>({ user: null, loading: true, refresh: async () => {} });
 
@@ -39,114 +34,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
 export function useAuth() { return useContext(AuthContext); }
 
-export function EmailAuthForm({ onSignedIn }: { onSignedIn?: () => void }) {
-  const [mode, setMode] = useState<"login" | "register">("login");
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
-    if (busy) return;
-    setBusy(true);
-    setError("");
-    try {
-      const endpoint = mode === "login" ? "/api/auth/login" : "/api/auth/register";
-      const payload = mode === "login" ? { email, password } : { name, email, password };
-      const res = await fetch(endpoint, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || "Authentication failed.");
-      if (onSignedIn) onSignedIn();
-      window.location.assign("/dashboard");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Authentication failed.");
-      setBusy(false);
-    }
-  }
-
-  return (
-    <div style={{ width: "100%", textAlign: "left", marginBottom: "14px" }}>
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "6px", marginBottom: "12px", background: "rgba(255,255,255,0.04)", padding: "4px", borderRadius: "10px" }}>
-        <button
-          type="button"
-          onClick={() => { setMode("login"); setError(""); }}
-          style={{
-            padding: "6px",
-            borderRadius: "7px",
-            border: "none",
-            fontSize: "12px",
-            fontWeight: 600,
-            cursor: "pointer",
-            background: mode === "login" ? "rgba(99,102,241,0.22)" : "transparent",
-            color: mode === "login" ? "#ffffff" : "var(--text-secondary)",
-          }}
-        >
-          Sign In
-        </button>
-        <button
-          type="button"
-          onClick={() => { setMode("register"); setError(""); }}
-          style={{
-            padding: "6px",
-            borderRadius: "7px",
-            border: "none",
-            fontSize: "12px",
-            fontWeight: 600,
-            cursor: "pointer",
-            background: mode === "register" ? "rgba(99,102,241,0.22)" : "transparent",
-            color: mode === "register" ? "#ffffff" : "var(--text-secondary)",
-          }}
-        >
-          Create Account
-        </button>
-      </div>
-
-      <form onSubmit={(e) => void submit(e)} style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-        {mode === "register" && (
-          <input
-            type="text"
-            required
-            minLength={2}
-            placeholder="Full name"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            style={{ width: "100%", fontSize: "13px", padding: "9px 12px" }}
-          />
-        )}
-        <input
-          type="email"
-          required
-          placeholder="Email address"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          style={{ width: "100%", fontSize: "13px", padding: "9px 12px" }}
-        />
-        <input
-          type="password"
-          required
-          minLength={mode === "register" ? 8 : 1}
-          placeholder={mode === "register" ? "Password (min 8 characters)" : "Password"}
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          style={{ width: "100%", fontSize: "13px", padding: "9px 12px" }}
-        />
-        {error && <p className="login-error" role="alert" style={{ margin: "2px 0" }}>{error}</p>}
-        <button type="submit" className="button-primary" disabled={busy} style={{ width: "100%", marginTop: "4px" }}>
-          {busy ? "Please wait…" : mode === "login" ? "Sign in with Email" : "Create Account"}
-        </button>
-      </form>
-    </div>
-  );
-}
-
 export function DemoSignInButton({ onSignedIn }: { onSignedIn?: () => void }) {
   const [busy, setBusy] = useState(false);
+  const router = useRouter();
 
   async function handleDemoLogin() {
     setBusy(true);
@@ -170,7 +60,7 @@ export function DemoSignInButton({ onSignedIn }: { onSignedIn?: () => void }) {
       disabled={busy}
       onClick={() => void handleDemoLogin()}
     >
-      <span>⚡</span> {busy ? "Entering Workspace…" : "Explore Demo Account (Instant Access)"}
+      <span>⚡</span> {busy ? "Entering Workspace…" : "Explore Demo Workspace (Instant Access)"}
     </button>
   );
 }
@@ -186,7 +76,7 @@ export function AppAccessBoundary({ children }: { children: ReactNode }) {
     return (
       <div style={{ minHeight: "100vh", display: "flex", justifyContent: "center", alignItems: "center", gap: "12px", color: "var(--text-secondary)" }}>
         <span style={{ width: "16px", height: "16px", border: "2px solid rgba(99,102,241,0.2)", borderTopColor: "#6366f1", borderRadius: "50%", animation: "spin 0.7s linear infinite" }} />
-        <span>Loading Loopdesk…</span>
+        <span>Loading workspace…</span>
       </div>
     );
   }
@@ -198,8 +88,6 @@ export function AppAccessBoundary({ children }: { children: ReactNode }) {
           <BrandMark size={44} />
           <h1>Welcome to Loopdesk</h1>
           <p className="login-copy">Sign in to access your customer operations copilot, policy documents, and automated email workflows.</p>
-          <EmailAuthForm onSignedIn={() => void refresh()} />
-          <div className="login-divider">or continue with Google</div>
           <GoogleSignIn />
           <div className="login-divider">or explore immediately</div>
           <DemoSignInButton onSignedIn={() => void refresh()} />
@@ -233,9 +121,9 @@ export function BrandMark({ size = 32, className = "" }: { size?: number; classN
       >
         <defs>
           <linearGradient id="bm-grad" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor="#818cf8" />
-            <stop offset="50%" stopColor="#6366f1" />
-            <stop offset="100%" stopColor="#06b6d4" />
+            <stop offset="0%" stop-color="#818cf8" />
+            <stop offset="50%" stop-color="#6366f1" />
+            <stop offset="100%" stop-color="#06b6d4" />
           </linearGradient>
         </defs>
         <path
@@ -267,6 +155,11 @@ const sidebarNavItems: { href: string; label: string; id: NavSection }[] = [
   { href: "/ask", label: "Policy Copilot", id: "ask" },
 ];
 
+/**
+ * Modern SaaS Dark Dashboard Shell:
+ * Features a persistent left sidebar, clean navigation, user info with profile link,
+ * and top navigation breadcrumbs.
+ */
 export function DashboardLayout({
   active,
   title,
@@ -287,12 +180,12 @@ export function DashboardLayout({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => setMobileMenuOpen(false), 0);
-    return () => window.clearTimeout(timer);
+    setMobileMenuOpen(false);
   }, [pathname]);
 
   return (
     <div className="dashboard-root">
+      {/* ── Mobile Backdrop ───────────────────────────────────────────── */}
       {mobileMenuOpen && (
         <div
           className="mobile-sidebar-backdrop"
@@ -301,6 +194,7 @@ export function DashboardLayout({
         />
       )}
 
+      {/* ── Persistent Dark Sidebar ───────────────────────────────────── */}
       <aside className={`dashboard-sidebar ${mobileMenuOpen ? "mobile-open" : ""}`}>
         <div className="sidebar-header">
           <Link href="/" className="brand">
@@ -337,6 +231,7 @@ export function DashboardLayout({
           })}
         </nav>
 
+        {/* User Footer with Profile Link & Sign Out */}
         <div className="sidebar-footer">
           <Link href="/profile" className="sidebar-user" title="Open Account Settings" onClick={() => setMobileMenuOpen(false)}>
             {user?.picture ? (
@@ -357,13 +252,14 @@ export function DashboardLayout({
             </div>
           </Link>
           <form action="/api/auth/logout" method="post">
-            <button type="submit" className="sidebar-logout-btn" title="Sign out of account">
+            <button type="submit" className="sidebar-logout-btn" title="Sign out of workspace">
               Sign out
             </button>
           </form>
         </div>
       </aside>
 
+      {/* ── Main Dashboard Canvas ─────────────────────────────────────── */}
       <div className="dashboard-main">
         <header className="dashboard-topbar">
           <div className="dashboard-breadcrumbs">
@@ -375,7 +271,7 @@ export function DashboardLayout({
             >
               ☰
             </button>
-            <Link href="/dashboard">Loopdesk</Link>
+            <Link href="/dashboard">Workspace</Link>
             <span>/</span>
             <span className="active" style={{ textTransform: "capitalize" }}>
               {title || active}
@@ -428,10 +324,14 @@ export function DashboardLayout({
   );
 }
 
+/**
+ * Public Navigation Topbar (for Landing and Blogs)
+ * Shows only Dashboard and Blogs links slightly right of center,
+ * and a sleek profile icon (no name, no open dashboard button).
+ */
 export function Nav({ active }: { active?: NavSection }) {
   const pathname = usePathname();
   const { user } = useAuth();
-  void active;
 
   return (
     <header className="topbar">
@@ -441,57 +341,37 @@ export function Nav({ active }: { active?: NavSection }) {
           <span>Loop<span className="brand-light">desk</span></span>
         </Link>
         <nav className="main-nav" aria-label="Main navigation">
-          <Link href="/#features" className="nav-link">
-            Features
-          </Link>
-          <Link href="/blogs" className={pathname === "/blogs" || pathname.startsWith("/blogs/") ? "nav-link active" : "nav-link"}>
-            Architecture
-          </Link>
-          <Link href="/help" className={pathname === "/help" ? "nav-link active" : "nav-link"}>
-            Docs
-          </Link>
           <Link href="/dashboard" className={pathname === "/dashboard" ? "nav-link active" : "nav-link"}>
             Dashboard
+          </Link>
+          <Link href="/blogs" className={pathname === "/blogs" || pathname.startsWith("/blogs/") ? "nav-link active" : "nav-link"}>
+            Blogs
           </Link>
         </nav>
         <div className="nav-actions">
           {user ? (
-            <>
-              <Link
-                href="/dashboard"
-                className="button-primary"
-                style={{ padding: "8px 15px", fontSize: "12.5px" }}
-              >
-                Open App <span>→</span>
-              </Link>
-              <Link
-                href="/profile"
-                className="nav-profile-btn"
-                title={user.name || user.email || "Profile & Account"}
-              >
-                {user.picture ? (
-                  <img
-                    src={user.picture}
-                    alt="Profile"
-                    className="nav-profile-img"
-                    referrerPolicy="no-referrer"
-                  />
-                ) : (
-                  <span className="nav-profile-initial">
-                    {(user.name || user.email || "U").slice(0, 1).toUpperCase()}
-                  </span>
-                )}
-              </Link>
-            </>
+            <Link
+              href="/profile"
+              className="nav-profile-btn"
+              title={user.name || user.email || "Profile & Account"}
+            >
+              {user.picture ? (
+                <img
+                  src={user.picture}
+                  alt="Profile"
+                  className="nav-profile-img"
+                  referrerPolicy="no-referrer"
+                />
+              ) : (
+                <span className="nav-profile-initial">
+                  {(user.name || user.email || "U").slice(0, 1).toUpperCase()}
+                </span>
+              )}
+            </Link>
           ) : (
-            <>
-              <Link href="/login" className="nav-link" style={{ fontSize: "13px" }}>
-                Sign in
-              </Link>
-              <Link href="/login" className="button-primary" style={{ padding: "8px 16px", fontSize: "12.5px" }}>
-                Get started <span>→</span>
-              </Link>
-            </>
+            <Link href="/login" className="button-primary" style={{ padding: "8px 16px", fontSize: "12.5px" }}>
+              Sign in <span>↗</span>
+            </Link>
           )}
         </div>
       </div>

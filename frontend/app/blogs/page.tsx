@@ -1,15 +1,15 @@
 import Link from "next/link";
-import { BrandMark, Nav } from "../components";
+import { Nav } from "../components";
 
 export default function BlogsPage() {
   return (
-    <div style={{ minHeight: "100vh", background: "var(--bg-canvas)", position: "relative", display: "flex", flexDirection: "column" }}>
+    <div style={{ minHeight: "100vh", background: "var(--bg-canvas)", position: "relative" }}>
       <Nav active="blogs" />
 
       {/* ── Dotted Gradient Header Ambient Glow ─────────────────────────── */}
       <div className="hero-ambient-glow" />
 
-      <main className="wrap" style={{ padding: "64px 0 100px", maxWidth: "900px", position: "relative", zIndex: 1, flex: 1 }}>
+      <main className="wrap" style={{ padding: "64px 0 100px", maxWidth: "900px", position: "relative", zIndex: 1 }}>
         {/* ── Header ──────────────────────────────────────────────────── */}
         <header className="blogs-header">
           <div className="blogs-tag">
@@ -59,21 +59,6 @@ export default function BlogsPage() {
           </Link>
         </div>
       </main>
-
-      <footer className="landing-footer">
-        <div className="wrap landing-footer-inner">
-          <div className="landing-footer-brand">
-            <BrandMark size={22} />
-            <span>Loopdesk</span>
-            <span className="landing-footer-tagline">· Engineering &amp; Architecture</span>
-          </div>
-          <div className="landing-footer-links">
-            <Link href="/help">Docs</Link>
-            <Link href="/dashboard">Dashboard</Link>
-            <Link href="/login">Sign in</Link>
-          </div>
-        </div>
-      </footer>
     </div>
   );
 }

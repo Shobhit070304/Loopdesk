@@ -2,7 +2,7 @@ import os
 import re
 import json
 import asyncio
-from typing import Any, AsyncGenerator, Dict, Literal, Optional
+from typing import Any, Dict, Literal, Optional
 import httpx
 from pydantic import BaseModel, Field
 from google import genai
@@ -104,11 +104,6 @@ async def generate_chat_response_groq(messages: list[dict], temperature: float =
     Direct Groq chat completion for Policy Copilot Q&A.
     Iterates through the model cascade (120B -> 20B -> Qwen -> Llama) so it never breaks.
     """
-    result = await _generate_chat_response_groq_meta(messages, temperature=temperature)
-    return result["content"]
-
-
-async def _generate_chat_response_groq_meta(messages: list[dict], temperature: float = 0.2) -> dict:
     groq_key = (os.getenv("GROQ_API_KEY") or GROQ_API_KEY or "").strip()
     if not groq_key:
         raise RuntimeError("GROQ_API_KEY is not configured in environment.")
@@ -139,15 +134,8 @@ async def _generate_chat_response_groq_meta(messages: list[dict], temperature: f
                     if not content and data["choices"][0]["message"].get("reasoning"):
                         content = data["choices"][0]["message"]["reasoning"].strip()
                     if content:
-                        usage = data.get("usage") or {}
                         print(f"[GROQ CHAT] Generated answer using model '{model_name}'")
-                        return {
-                            "content": content,
-                            "model": model_name,
-                            "provider": "groq",
-                            "prompt_tokens": int(usage.get("prompt_tokens") or 0),
-                            "completion_tokens": int(usage.get("completion_tokens") or 0),
-                        }
+                        return content
                 else:
                     err_msg = response.text
                     print(f"[GROQ CHAT] Model '{model_name}' returned HTTP {response.status_code}: {err_msg}. Trying fallback...")
@@ -157,167 +145,6 @@ async def _generate_chat_response_groq_meta(messages: list[dict], temperature: f
             last_error = f"{model_name}: {e}"
 
     raise RuntimeError(f"All Groq models failed. Last error: {last_error}")
-
-
-def _messages_to_gemini_prompt(messages: list[dict]) -> tuple[Optional[str], str]:
-    system_parts = []
-    body_parts = []
-    for m in messages:
-        role = (m.get("role") or "user").lower()
-        content = (m.get("content") or "").strip()
-        if not content:
-            continue
-        if role == "system":
-            system_parts.append(content)
-        elif role == "assistant":
-            body_parts.append(f"Assistant:\n{content}")
-        else:
-            body_parts.append(f"User:\n{content}")
-    system_instruction = "\n\n".join(system_parts) if system_parts else None
-    return system_instruction, "\n\n".join(body_parts)
-
-
-def _extract_gemini_usage(response) -> tuple[int, int]:
-    meta = getattr(response, "usage_metadata", None)
-    if not meta:
-        return 0, 0
-    prompt_tokens = int(getattr(meta, "prompt_token_count", 0) or 0)
-    completion_tokens = int(getattr(meta, "candidates_token_count", 0) or 0)
-    return prompt_tokens, completion_tokens
-
-
-async def generate_chat_response(messages: list[dict], temperature: float = 0.2) -> dict:
-    """
-    Generates a Policy Copilot answer using Groq with automatic fallback to Google Gemini,
-    returning content, model metadata, and token usage.
-    """
-    groq_error = None
-    if (os.getenv("GROQ_API_KEY") or GROQ_API_KEY or "").strip():
-        try:
-            return await _generate_chat_response_groq_meta(messages, temperature=temperature)
-        except Exception as err:
-            groq_error = err
-            print(f"[COPILOT FALLBACK] Groq failed ({err}), falling back to Gemini...")
-
-    configured_gemini = os.getenv("LLM_MODEL") or LLM_MODEL or "gemini-2.5-flash"
-    gemini_models = list(dict.fromkeys([configured_gemini, "gemini-2.5-flash", "gemini-2.0-flash"]))
-    sys_instruction, user_text = _messages_to_gemini_prompt(messages)
-    last_gemini_err = None
-
-    for g_model in gemini_models:
-        try:
-            cfg = {"temperature": temperature}
-            if sys_instruction:
-                cfg["system_instruction"] = sys_instruction
-            response = await asyncio.to_thread(
-                client.models.generate_content,
-                model=g_model,
-                contents=[user_text],
-                config=cfg,
-            )
-            text = (getattr(response, "text", None) or "").strip()
-            if text:
-                p_tok, c_tok = _extract_gemini_usage(response)
-                return {
-                    "content": text,
-                    "model": g_model,
-                    "provider": "gemini",
-                    "prompt_tokens": p_tok,
-                    "completion_tokens": c_tok,
-                }
-        except Exception as e:
-            last_gemini_err = e
-            print(f"[GEMINI CHAT] Model '{g_model}' failed: {e}")
-
-    raise RuntimeError(f"Chat generation failed (Groq: {groq_error}; Gemini: {last_gemini_err})")
-
-
-async def stream_chat_response(messages: list[dict], temperature: float = 0.2) -> AsyncGenerator[dict, None]:
-    """
-    Streams chat tokens via Groq SSE with automatic fallback to Google Gemini if Groq is unavailable.
-    Yields {'type': 'delta', 'text': str} and finishes with {'type': 'done', ...}.
-    """
-    groq_key = (os.getenv("GROQ_API_KEY") or GROQ_API_KEY or "").strip()
-    if groq_key:
-        configured_model = (os.getenv("GROQ_MODEL") or GROQ_MODEL or "").strip()
-        models_to_try = [m for m in dict.fromkeys([configured_model] + GROQ_MODELS_CASCADE) if m]
-
-        for model_name in models_to_try:
-            emitted_any = False
-            prompt_tokens = 0
-            completion_tokens = 0
-            try:
-                async with httpx.AsyncClient(timeout=45.0) as http_client:
-                    async with http_client.stream(
-                        "POST",
-                        "https://api.groq.com/openai/v1/chat/completions",
-                        headers={
-                            "Authorization": f"Bearer {groq_key}",
-                            "Content-Type": "application/json",
-                        },
-                        json={
-                            "model": model_name,
-                            "messages": messages,
-                            "temperature": temperature,
-                            "stream": True,
-                            "stream_options": {"include_usage": True},
-                        },
-                    ) as resp:
-                        if resp.status_code != 200:
-                            err_body = await resp.aread()
-                            print(f"[GROQ STREAM] Model '{model_name}' HTTP {resp.status_code}: {err_body.decode('utf-8', errors='replace')}")
-                            continue
-
-                        async for line in resp.aiter_lines():
-                            if not line or not line.startswith("data:"):
-                                continue
-                            payload = line[5:].strip()
-                            if payload == "[DONE]":
-                                break
-                            try:
-                                chunk = json.loads(payload)
-                            except Exception:
-                                continue
-                            usage = chunk.get("usage") or (chunk.get("x_groq") or {}).get("usage")
-                            if isinstance(usage, dict):
-                                prompt_tokens = int(usage.get("prompt_tokens") or prompt_tokens)
-                                completion_tokens = int(usage.get("completion_tokens") or completion_tokens)
-                            choices = chunk.get("choices") or []
-                            if choices:
-                                delta = choices[0].get("delta") or {}
-                                token_text = delta.get("content")
-                                if token_text:
-                                    emitted_any = True
-                                    yield {"type": "delta", "text": token_text}
-
-                        if emitted_any:
-                            yield {
-                                "type": "done",
-                                "model": model_name,
-                                "provider": "groq",
-                                "prompt_tokens": prompt_tokens,
-                                "completion_tokens": completion_tokens,
-                            }
-                            return
-            except Exception as e:
-                print(f"[GROQ STREAM] Model '{model_name}' failed: {e}")
-                if emitted_any:
-                    raise
-
-    # Gemini fallback (chunked streaming simulation if stream not available)
-    fallback_res = await generate_chat_response(messages, temperature=temperature)
-    text = fallback_res["content"]
-    step = 24
-    for i in range(0, len(text), step):
-        yield {"type": "delta", "text": text[i : i + step]}
-        await asyncio.sleep(0.01)
-    yield {
-        "type": "done",
-        "model": fallback_res["model"],
-        "provider": fallback_res["provider"],
-        "prompt_tokens": fallback_res["prompt_tokens"],
-        "completion_tokens": fallback_res["completion_tokens"],
-    }
 
 
 def _normalize_workflow_decision(data: dict) -> dict:
@@ -397,11 +224,6 @@ async def generate_workflow_decision(prompt: str) -> dict:
                         normalized = _normalize_workflow_decision(parsed)
                         decision = WorkflowDecision.model_validate(normalized).model_dump()
                         decision["ai_provider"] = f"groq:{model_name}"
-                        usage = groq_json.get("usage") or {}
-                        decision["usage"] = {
-                            "prompt_tokens": int(usage.get("prompt_tokens") or 0),
-                            "completion_tokens": int(usage.get("completion_tokens") or 0),
-                        }
                         print(f"[AI EVALUATION] Groq succeeded with model '{model_name}': {decision.get('decision')}")
                         return decision
                     else:
@@ -430,11 +252,6 @@ async def generate_workflow_decision(prompt: str) -> dict:
             normalized = _normalize_workflow_decision(parsed)
             decision = WorkflowDecision.model_validate(normalized).model_dump()
             decision["ai_provider"] = f"gemini:{g_model}"
-            p_tok, c_tok = _extract_gemini_usage(response)
-            decision["usage"] = {
-                "prompt_tokens": p_tok,
-                "completion_tokens": c_tok,
-            }
             return decision
         except Exception as e:
             last_gemini_err = e

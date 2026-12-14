@@ -41,15 +41,10 @@ type Workflow = {
   name: string;
   description?: string | null;
   system_prompt: string;
-  action_type: "email" | "webhook" | "resend" | "smtp";
+  action_type: string;
   action_url?: string | null;
-  action_config?: { from_email?: string } | null;
   require_approval?: boolean;
   execution_mode?: "automatic" | "manual";
-  confidence_threshold?: number;
-  document_category?: string | null;
-  require_webhook_signature?: boolean;
-  outbound_signing_secret?: string | null;
   webhook_token?: string;
   webhook_secret?: string;
   webhook_enabled?: boolean;
@@ -155,17 +150,12 @@ const examples: Template[] = [
 
 export default function WorkflowsPage() {
   const [workflows, setWorkflows] = useState<Workflow[]>([]);
-  const [docCategories, setDocCategories] = useState<string[]>([]);
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [prompt, setPrompt] = useState("");
-  const [action, setAction] = useState<"email" | "webhook" | "resend" | "smtp">("email");
+  const [action, setAction] = useState<"email">("email");
   const [url, setUrl] = useState("");
-  const [fromEmail, setFromEmail] = useState("");
   const [approval, setApproval] = useState(true);
-  const [confidenceThreshold, setConfidenceThreshold] = useState(0.85);
-  const [documentCategory, setDocumentCategory] = useState("All");
-  const [requireWebhookSignature, setRequireWebhookSignature] = useState(true);
   const [activeExample, setActiveExample] = useState("");
   const [busy, setBusy] = useState(false);
   const [editingWorkflowId, setEditingWorkflowId] = useState<number | null>(null);
@@ -179,42 +169,32 @@ export default function WorkflowsPage() {
   const [origin, setOrigin] = useState("");
   const [modeSavingId, setModeSavingId] = useState<number | null>(null);
 
-  // Feature 2: Interactive Execution Trace & Live Test State
+  // Feature 2: Interactive Execution Trace State
   const [simulatingWorkflowId, setSimulatingWorkflowId] = useState<number | null>(null);
-  const [testingWorkflowId, setTestingWorkflowId] = useState<number | null>(null);
   const [traceResults, setTraceResults] = useState<Record<number, ExecutionTraceResult>>({});
   const [testEmail, setTestEmail] = useState<Record<number, string>>({});
   const [testSubject, setTestSubject] = useState<Record<number, string>>({});
   const [testBody, setTestBody] = useState<Record<number, string>>({});
 
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      setOrigin(window.location.origin);
+    }
+  }, []);
+
   const loadWorkflows = useCallback(async () => {
     try {
-      const [wfRes, docRes] = await Promise.all([
-        fetch(`${API}/workflows`, { cache: "no-store" }),
-        fetch(`${API}/documents?limit=1`, { cache: "no-store" }),
-      ]);
-      if (!wfRes.ok) throw new Error("Could not load workflows.");
-      const data = (await wfRes.json()) as Workflow[];
+      const response = await fetch(`${API}/workflows`);
+      if (!response.ok) throw new Error("Could not load workflows.");
+      const data = (await response.json()) as Workflow[];
       setWorkflows(data);
-      if (docRes.ok) {
-        const docData = await docRes.json();
-        if (Array.isArray(docData.categories)) {
-          setDocCategories(docData.categories);
-        }
-      }
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not load workflows.");
     }
   }, []);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      if (typeof window !== "undefined") {
-        setOrigin(window.location.origin);
-      }
-      void loadWorkflows();
-    }, 0);
-    return () => window.clearTimeout(timer);
+    void loadWorkflows();
   }, [loadWorkflows]);
 
   function selectExample(example: Template) {
@@ -224,11 +204,7 @@ export default function WorkflowsPage() {
     setPrompt(example.prompt);
     setAction(example.action);
     setApproval(example.approval);
-    setConfidenceThreshold(0.85);
-    setDocumentCategory("All");
-    setRequireWebhookSignature(true);
     setUrl("");
-    setFromEmail("");
     setEditingWorkflowId(null);
   }
 
@@ -237,16 +213,12 @@ export default function WorkflowsPage() {
     setName(workflow.name);
     setDescription(workflow.description || "");
     setPrompt(workflow.system_prompt);
-    setAction((workflow.action_type as typeof action) || "email");
+    setAction("email");
     setUrl(workflow.action_url || "");
-    setFromEmail(workflow.action_config?.from_email || "");
     setApproval((workflow.execution_mode || (workflow.require_approval ? "manual" : "automatic")) === "manual");
-    setConfidenceThreshold(typeof workflow.confidence_threshold === "number" ? workflow.confidence_threshold : 0.85);
-    setDocumentCategory(workflow.document_category || "All");
-    setRequireWebhookSignature(Boolean(workflow.require_webhook_signature));
     setActiveExample("");
     setError("");
-    setMessage(`Editing “${workflow.name}”. Modify instructions, threshold, or delivery method and click “Save changes”.`);
+    setMessage(`Editing “${workflow.name}”. Modify instructions or destinations and click “Save changes”.`);
     const builder = document.getElementById("workflow-builder");
     if (builder) builder.scrollIntoView({ behavior: "smooth" });
   }
@@ -257,10 +229,6 @@ export default function WorkflowsPage() {
     setDescription("");
     setPrompt("");
     setUrl("");
-    setFromEmail("");
-    setConfidenceThreshold(0.85);
-    setDocumentCategory("All");
-    setRequireWebhookSignature(true);
     setActiveExample("");
     setMessage("");
     setError("");
@@ -272,27 +240,19 @@ export default function WorkflowsPage() {
     setBusy(true);
     setError("");
     setMessage("");
-    const actionCfg = fromEmail.trim() ? { from_email: fromEmail.trim() } : {};
-    const payload = {
-      name: name.trim(),
-      description: description.trim() || null,
-      system_prompt: prompt.trim(),
-      action_type: action,
-      action_url: action === "email" || action === "webhook" ? (url.trim() || null) : null,
-      action_config: actionCfg,
-      execution_mode: approval ? "manual" : "automatic",
-      require_approval: approval,
-      confidence_threshold: confidenceThreshold,
-      document_category: documentCategory === "All" ? null : documentCategory,
-      require_webhook_signature: requireWebhookSignature,
-    };
-
     try {
       if (editingWorkflowId) {
         const response = await fetch(`${API}/workflows/${editingWorkflowId}`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
+          body: JSON.stringify({
+            name: name.trim(),
+            description: description.trim() || null,
+            system_prompt: prompt.trim(),
+            action_type: "email",
+            action_url: url.trim() || null,
+            execution_mode: approval ? "manual" : "automatic",
+          }),
         });
         const data = await readApiResponse<Workflow>(response, "update this workflow");
         setMessage(`Workflow “${data.name}” updated successfully.`);
@@ -301,20 +261,26 @@ export default function WorkflowsPage() {
         setDescription("");
         setPrompt("");
         setUrl("");
-        setFromEmail("");
         await loadWorkflows();
       } else {
         const response = await fetch(`${API}/workflows`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
+          body: JSON.stringify({
+            name: name.trim(),
+            description: description.trim() || null,
+            system_prompt: prompt.trim(),
+            action_type: "email",
+            action_url: url.trim() || null,
+            execution_mode: approval ? "manual" : "automatic",
+            require_approval: approval,
+          }),
         });
         const data = await readApiResponse<Workflow>(response, "create this workflow");
         setName("");
         setDescription("");
         setPrompt("");
         setUrl("");
-        setFromEmail("");
         setActiveExample("");
         setMessage(`${data.name} is ready with an active Inbound Webhook.`);
         await loadWorkflows();
@@ -441,35 +407,6 @@ export default function WorkflowsPage() {
     }
   }
 
-  async function runLiveWebhookTest(workflow: Workflow) {
-    setTestingWorkflowId(workflow.id);
-    setError("");
-    setMessage("");
-    try {
-      const customerEmail = (testEmail[workflow.id] || "customer@example.com").trim();
-      const subject = (testSubject[workflow.id] || `Inquiry regarding ${workflow.name}`).trim();
-      const bodyText = (testBody[workflow.id] || `Hello, I am writing to ask about my recent order and eligibility under the ${workflow.name} policy.`).trim();
-
-      const res = await fetch(`${API}/workflows/${workflow.id}/webhook/test`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          customer_email: customerEmail,
-          subject,
-          event_text: bodyText,
-          channel: "live_test",
-        }),
-      });
-      const data = await readApiResponse<{ execution_id: number; status: string }>(res, "trigger live test event");
-      setMessage(`Live event #${data.execution_id} created with status “${data.status}”. Check the Review Queue to inspect or approve.`);
-      await loadWorkflows();
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Failed to run live webhook test.");
-    } finally {
-      setTestingWorkflowId(null);
-    }
-  }
-
   return (
     <DashboardLayout
       active="workflows"
@@ -535,11 +472,7 @@ export default function WorkflowsPage() {
                       <span className="workflow-created-icon">✉</span>
                       <span className="workflow-created-copy">
                         <strong>{workflow.name}</strong>
-                        <small>
-                          {workflow.description || "Email customer operations workflow"}
-                          {workflow.document_category ? ` · Scope: ${workflow.document_category}` : ""}
-                          {typeof workflow.confidence_threshold === "number" ? ` · Threshold: ${Math.round(workflow.confidence_threshold * 100)}%` : ""}
-                        </small>
+                        <small>{workflow.description || "Email customer operations workflow"}</small>
                       </span>
                       <div className="workflow-created-actions">
                         <span className="workflow-row-meta">{workflow.execution_count || 0} runs</span>
@@ -604,10 +537,7 @@ export default function WorkflowsPage() {
                         {/* Webhook URL & Secret Fields */}
                         <div className="webhook-fields-grid">
                           <div className="webhook-field-card">
-                            <label>
-                              Inbound Webhook URL
-                              {workflow.require_webhook_signature ? " · 🔒 Signed Requests Required" : " · Signature Optional"}
-                            </label>
+                            <label>Inbound Webhook URL (SendGrid / Postmark / Resend endpoint)</label>
                             <div className="webhook-field-row">
                               <input
                                 className="webhook-field-input"
@@ -625,7 +555,7 @@ export default function WorkflowsPage() {
                           </div>
 
                           <div className="webhook-field-card">
-                            <label>Inbound / Outbound HMAC Signing Secret</label>
+                            <label>HMAC Signing Secret Key</label>
                             <div className="webhook-field-row">
                               <input
                                 className="webhook-field-input"
@@ -661,28 +591,17 @@ export default function WorkflowsPage() {
                         <div className="trace-sandbox-container">
                           <div className="trace-sandbox-header">
                             <div className="trace-sandbox-title">
-                              <h4>Interactive Execution Trace & Live Test</h4>
-                              <p>Run a dry-run simulation with zero side effects, or fire a live event straight into your workflow pipeline & Review Queue.</p>
+                              <h4>Interactive Execution Trace & Webhook Sandbox</h4>
+                              <p>Simulate customer email inquiries through the 4-stage pipeline with real-time latency telemetry, vector similarity scores, and zero external side effects.</p>
                             </div>
-                            <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
-                              <button
-                                type="button"
-                                className="trace-run-btn"
-                                disabled={simulatingWorkflowId === workflow.id}
-                                onClick={() => void runSimulation(workflow)}
-                              >
-                                {simulatingWorkflowId === workflow.id ? "Tracing Pipeline…" : "▶ Dry-Run Trace"}
-                              </button>
-                              <button
-                                type="button"
-                                className="button-secondary"
-                                style={{ padding: "8px 14px", fontSize: "12.5px" }}
-                                disabled={testingWorkflowId === workflow.id}
-                                onClick={() => void runLiveWebhookTest(workflow)}
-                              >
-                                {testingWorkflowId === workflow.id ? "Sending…" : "⚡ Send Live Test"}
-                              </button>
-                            </div>
+                            <button
+                              type="button"
+                              className="trace-run-btn"
+                              disabled={simulatingWorkflowId === workflow.id}
+                              onClick={() => void runSimulation(workflow)}
+                            >
+                              {simulatingWorkflowId === workflow.id ? "Tracing Pipeline…" : "▶ Run Interactive Trace"}
+                            </button>
                           </div>
 
                           <div className="trace-input-grid">
@@ -915,70 +834,21 @@ export default function WorkflowsPage() {
               </label>
               <div className="workflow-form-row">
                 <label>
-                  Delivery channel
+                  Next action
                   <select value={action} onChange={(event) => setAction(event.target.value as typeof action)}>
-                    <option value="email">Email Webhook Relay (HTTP POST)</option>
-                    <option value="resend">Direct Email via Resend API</option>
-                    <option value="smtp">Direct Email via SMTP</option>
-                    <option value="webhook">Custom Signed Webhook</option>
-                  </select>
-                </label>
-                {action === "email" || action === "webhook" ? (
-                  <label>
-                    Outbound Dispatch URL <span>(optional; HMAC-signed POST payload)</span>
-                    <input
-                      type="url"
-                      value={url}
-                      onChange={(event) => setUrl(event.target.value)}
-                      placeholder="https://api.yourdomain.com/send-email"
-                    />
-                  </label>
-                ) : (
-                  <label>
-                    Sender &ldquo;From&rdquo; Email <span>(optional override for {action.toUpperCase()})</span>
-                    <input
-                      type="text"
-                      value={fromEmail}
-                      onChange={(event) => setFromEmail(event.target.value)}
-                      placeholder="Support <support@yourdomain.com>"
-                    />
-                  </label>
-                )}
-              </div>
-
-              <div className="workflow-form-row">
-                <label>
-                  Knowledge category scope
-                  <select value={documentCategory} onChange={(e) => setDocumentCategory(e.target.value)}>
-                    <option value="All">All Knowledge Categories</option>
-                    {docCategories.map((cat) => (
-                      <option key={cat} value={cat}>{cat}</option>
-                    ))}
+                    <option value="email">Email Auto-Reply (via your outbound email service or webhook)</option>
                   </select>
                 </label>
                 <label>
-                  Confidence threshold ({Math.round(confidenceThreshold * 100)}%) <span>(auto-routes below threshold to human review)</span>
+                  Outbound Email Dispatch URL <span>(optional; webhook or API endpoint called to send email)</span>
                   <input
-                    type="range"
-                    min="0.50"
-                    max="0.99"
-                    step="0.01"
-                    value={confidenceThreshold}
-                    onChange={(e) => setConfidenceThreshold(Number(e.target.value))}
-                    style={{ padding: "6px 0", accentColor: "#6366f1" }}
+                    type="url"
+                    value={url}
+                    onChange={(event) => setUrl(event.target.value)}
+                    placeholder="https://api.yourdomain.com/send-email or email webhook relay"
                   />
                 </label>
               </div>
-
-              <label style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: "10px", fontSize: "12.5px", color: "var(--text-secondary)", cursor: "pointer" }}>
-                <input
-                  type="checkbox"
-                  checked={requireWebhookSignature}
-                  onChange={(e) => setRequireWebhookSignature(e.target.checked)}
-                  style={{ width: "16px", height: "16px" }}
-                />
-                <span>Require signed inbound webhooks (<code>X-Loopdesk-Secret</code> or HMAC signature)</span>
-              </label>
               <fieldset className="workflow-mode-selector">
                 <legend>Execution mode <small>Applies to every customer email received by this workflow.</small></legend>
                 <div>

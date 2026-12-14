@@ -2,14 +2,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
 
 export const SESSION_COOKIE = "loopdesk_session";
-export type SessionUser = {
-  sub: string;
-  email: string;
-  name: string;
-  picture?: string;
-  jti?: string;
-  exp: number;
-};
+export type SessionUser = { sub: string; email: string; name: string; picture?: string; exp: number };
 
 function secret() {
   const value = process.env.AUTH_SECRET;
@@ -45,3 +38,4 @@ export async function getSession() {
   const cookieStore = await cookies();
   return readSessionToken(cookieStore.get(SESSION_COOKIE)?.value);
 }
+

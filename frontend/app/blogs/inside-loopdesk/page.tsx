@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { BrandMark, Nav } from "../../components";
+import { Nav } from "../../components";
 
 export default function InsideLoopdeskBlog() {
   return (
@@ -127,7 +127,7 @@ export default function InsideLoopdeskBlog() {
             3. Sub-50ms Dual-Tier Caching Architecture
           </h2>
           <p>
-            The foundation of Loopdesk&rsquo;s speed is its dual-tier caching layer. High-volume customer inboxes frequently encounter duplicate inquiries (e.g., <em>&ldquo;Where is my package?&rdquo;</em>, <em>&ldquo;What is the return window?&rdquo;</em>, <em>&ldquo;How do I cancel?&rdquo;</em>).
+            The foundation of Loopdesk's speed is its dual-tier caching layer. High-volume customer inboxes frequently encounter duplicate inquiries (e.g., <em>"Where is my package?"</em>, <em>"What is the return window?"</em>, <em>"How do I cancel?"</em>).
           </p>
           <div style={{ padding: "24px", borderRadius: "12px", background: "#090b12", border: "1px solid var(--border-card)", margin: "20px 0" }}>
             <div style={{ fontFamily: "var(--font-mono)", fontSize: "12px", color: "var(--text-secondary)", lineHeight: 1.7 }}>
@@ -199,21 +199,6 @@ export default function InsideLoopdeskBlog() {
           </div>
         </article>
       </main>
-
-      <footer className="landing-footer">
-        <div className="wrap landing-footer-inner">
-          <div className="landing-footer-brand">
-            <BrandMark size={22} />
-            <span>Loopdesk</span>
-            <span className="landing-footer-tagline">· System Architecture Deep-Dive</span>
-          </div>
-          <div className="landing-footer-links">
-            <Link href="/blogs">All Articles</Link>
-            <Link href="/help">Docs</Link>
-            <Link href="/dashboard">Dashboard</Link>
-          </div>
-        </div>
-      </footer>
     </div>
   );
 }

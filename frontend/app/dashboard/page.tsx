@@ -5,16 +5,6 @@ import Link from "next/link";
 import { DashboardLayout } from "../components";
 
 type AnalyticsData = {
-  filters: {
-    days: number;
-    workflow_id: number | null;
-  };
-  workflows: { id: number; name: string }[];
-  models: {
-    llm_model: string;
-    groq_model: string;
-    embedding_model: string;
-  };
   summary: {
     total_runs: number;
     workflows_count: number;
@@ -34,60 +24,26 @@ type AnalyticsData = {
     cache_hits_l1: number;
     cache_hits_l2_semantic: number;
     llm_calls: number;
-    copilot_queries: number;
-    workflow_telemetry_runs: number;
     avg_cache_latency_ms: number;
     avg_llm_latency_ms: number;
     latency_reduction_pct: number;
-    total_tokens_used: number;
-    total_llm_cost_usd: number;
     estimated_tokens_saved: number;
     estimated_dollars_saved: number;
-  };
-  feedback: {
-    helpful: number;
-    unhelpful: number;
-    satisfaction_pct: number | null;
   };
   timeline: { date: string; count: number }[];
 };
 
 export default function AnalyticsDashboardPage() {
   const [data, setData] = useState<AnalyticsData | null>(null);
-  const [days, setDays] = useState<number>(7);
-  const [selectedWorkflowId, setSelectedWorkflowId] = useState<string>("all");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  const fetchMetrics = useCallback(async (daysParam: number, wfParam: string) => {
-    const params = new URLSearchParams({ days: String(daysParam) });
-    if (wfParam !== "all") params.set("workflow_id", wfParam);
-    const res = await fetch(`/api/backend/analytics?${params.toString()}`, { cache: "no-store" });
-    if (!res.ok) throw new Error("Could not load telemetry metrics.");
-    return (await res.json()) as AnalyticsData;
-  }, []);
-
-  useEffect(() => {
-    let active = true;
-    (async () => {
-      try {
-        const json = await fetchMetrics(days, selectedWorkflowId);
-        if (!active) return;
-        setData(json);
-        setError("");
-      } catch (err) {
-        if (active) setError(err instanceof Error ? err.message : "Failed to load analytics.");
-      } finally {
-        if (active) setLoading(false);
-      }
-    })();
-    return () => { active = false; };
-  }, [days, selectedWorkflowId, fetchMetrics]);
-
-  async function handleRefresh() {
-    setLoading(true);
+  const loadMetrics = useCallback(async () => {
     try {
-      const json = await fetchMetrics(days, selectedWorkflowId);
+      setLoading(true);
+      const res = await fetch("/api/backend/analytics");
+      if (!res.ok) throw new Error("Could not load telemetry metrics.");
+      const json = await res.json();
       setData(json);
       setError("");
     } catch (err) {
@@ -95,48 +51,21 @@ export default function AnalyticsDashboardPage() {
     } finally {
       setLoading(false);
     }
-  }
+  }, []);
 
-  const totalCacheHits = data ? data.performance.cache_hits_l1 + data.performance.cache_hits_l2_semantic : 0;
+  useEffect(() => {
+    void loadMetrics();
+  }, [loadMetrics]);
 
   return (
     <DashboardLayout
       active="dashboard"
       title="Analytics & Telemetry"
-      subtitle="Measured operational velocity, resolution ratios, real token economics, and dual-tier cache performance."
+      subtitle="Unified operational velocity, resolution rates, and dual-tier cache efficiency."
       actions={
-        <div style={{ display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap" }}>
-          <select
-            value={selectedWorkflowId}
-            onChange={(e) => {
-              setLoading(true);
-              setSelectedWorkflowId(e.target.value);
-            }}
-            aria-label="Filter analytics by workflow"
-            style={{ padding: "6px 10px", fontSize: "12px", borderRadius: "8px" }}
-          >
-            <option value="all">All Workflows</option>
-            {(data?.workflows || []).map((wf) => (
-              <option key={wf.id} value={String(wf.id)}>{wf.name}</option>
-            ))}
-          </select>
-
-          <select
-            value={String(days)}
-            onChange={(e) => {
-              setLoading(true);
-              setDays(Number(e.target.value));
-            }}
-            aria-label="Filter analytics by date range"
-            style={{ padding: "6px 10px", fontSize: "12px", borderRadius: "8px" }}
-          >
-            <option value="7">Last 7 days</option>
-            <option value="30">Last 30 days</option>
-            <option value="90">Last 90 days</option>
-          </select>
-
+        <div style={{ display: "flex", gap: "10px", alignItems: "center" }}>
           <button
-            onClick={() => void handleRefresh()}
+            onClick={() => void loadMetrics()}
             className="btn-secondary"
             style={{ padding: "7px 13px", fontSize: "12px" }}
           >
@@ -161,7 +90,7 @@ export default function AnalyticsDashboardPage() {
       {loading && !data ? (
         <div style={{ padding: "80px 0", textAlign: "center", color: "var(--text-secondary)" }}>
           <span style={{ display: "inline-block", width: "20px", height: "20px", border: "2px solid rgba(99,102,241,0.2)", borderTopColor: "#6366f1", borderRadius: "50%", animation: "spin 0.7s linear infinite", marginRight: "12px", verticalAlign: "middle" }} />
-          <span>Aggregating real-time telemetry from PostgreSQL and Redis…</span>
+          <span>Aggregating real-time telemetry from Redis L1 and pgvector...</span>
         </div>
       ) : data ? (
         <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
@@ -180,67 +109,59 @@ export default function AnalyticsDashboardPage() {
                 </span>
               </div>
               <p className="metric-description">
-                Workflow runs completed automatically without manual queue intervention ({days}d window).
+                Queries evaluated above confidence threshold without requiring human review.
               </p>
               <div className="progress-bar-bg">
                 <div
                   className="progress-bar-fill"
-                  style={{ width: `${data.summary.total_runs > 0 ? Math.max(4, data.summary.automation_rate_pct) : 0}%` }}
+                  style={{ width: `${Math.max(5, data.summary.automation_rate_pct)}%` }}
                 />
               </div>
             </div>
 
-            {/* Measured Latency Reduction */}
+            {/* Latency Reduction */}
             <div className="metric-card">
               <div className="metric-header">
                 <span className="metric-label">Avg Latency Reduction</span>
                 <span className="metric-icon">⚡</span>
               </div>
               <div className="metric-value-row">
-                <span className="metric-value">
-                  {totalCacheHits > 0 && data.performance.avg_llm_latency_ms > 0
-                    ? `${data.performance.latency_reduction_pct}%`
-                    : "—"}
-                </span>
+                <span className="metric-value">{data.performance.latency_reduction_pct}%</span>
                 <span className="metric-badge cyan">
-                  {totalCacheHits > 0 ? `${data.performance.avg_cache_latency_ms}ms avg cache` : "No cache hits yet"}
+                  {data.performance.avg_cache_latency_ms}ms avg cache
                 </span>
               </div>
               <p className="metric-description">
-                {data.performance.avg_llm_latency_ms > 0
-                  ? `Measured cache speed vs ${data.performance.avg_llm_latency_ms}ms avg live LLM inference.`
-                  : "Run Policy Copilot or workflows to record live cache and LLM latencies."}
+                Sub-second resolution via L1 Redis and L2 pgvector vs {data.performance.avg_llm_latency_ms}ms fresh LLM.
               </p>
               <div className="progress-bar-bg">
                 <div
                   className="progress-bar-fill"
-                  style={{ width: `${totalCacheHits > 0 ? Math.max(4, data.performance.latency_reduction_pct) : 0}%` }}
+                  style={{ width: `${Math.max(5, data.performance.latency_reduction_pct)}%` }}
                 />
               </div>
             </div>
 
-            {/* Real Token Compute & Savings */}
+            {/* Avoided Cloud Spend */}
             <div className="metric-card">
               <div className="metric-header">
                 <span className="metric-label">Avoided Token Compute</span>
                 <span className="metric-icon">✦</span>
               </div>
               <div className="metric-value-row">
-                <span className="metric-value">${data.performance.estimated_dollars_saved.toFixed(3)}</span>
+                <span className="metric-value">${data.performance.estimated_dollars_saved.toFixed(2)}</span>
                 <span className="metric-badge emerald">
-                  {data.performance.estimated_tokens_saved >= 1000
-                    ? `~${(data.performance.estimated_tokens_saved / 1000).toFixed(1)}k saved`
-                    : `${data.performance.estimated_tokens_saved} tok saved`}
+                  ~{(data.performance.estimated_tokens_saved / 1000).toFixed(0)}k tokens
                 </span>
               </div>
               <p className="metric-description">
-                {data.performance.total_tokens_used.toLocaleString()} live tokens used (${data.performance.total_llm_cost_usd.toFixed(4)} est. spend).
+                Cumulative cloud inference dollars saved by caching recurring customer inquiries.
               </p>
               <div className="progress-bar-bg">
                 <div
                   className="progress-bar-fill"
                   style={{
-                    width: `${totalCacheHits > 0 ? Math.min(100, Math.max(4, data.performance.cache_hit_rate_pct)) : 0}%`,
+                    width: `${Math.min(100, Math.max(8, data.performance.cache_hit_rate_pct))}%`,
                     background: "linear-gradient(90deg, #06b6d4, #10b981)",
                   }}
                 />
@@ -256,30 +177,30 @@ export default function AnalyticsDashboardPage() {
               <div className="metric-value-row">
                 <span className="metric-value">{data.performance.cache_hit_rate_pct}%</span>
                 <span className="metric-badge amber">
-                  {totalCacheHits} hits
+                  {data.performance.cache_hits_l1 + data.performance.cache_hits_l2_semantic} hits
                 </span>
               </div>
               <p className="metric-description">
-                {data.performance.cache_hits_l1} exact Redis + {data.performance.cache_hits_l2_semantic} semantic pgvector hits.
+                {data.performance.cache_hits_l1} exact Redis + {data.performance.cache_hits_l2_semantic} semantic vector hits.
               </p>
               <div className="progress-bar-bg">
                 <div
                   className="progress-bar-fill"
-                  style={{ width: `${totalCacheHits > 0 ? Math.max(4, data.performance.cache_hit_rate_pct) : 0}%` }}
+                  style={{ width: `${Math.max(5, data.performance.cache_hit_rate_pct)}%` }}
                 />
               </div>
             </div>
           </div>
 
           {/* ── 2. VELOCITY CHART & RESOLUTION BREAKDOWN ─────────────── */}
-          <div className="dashboard-split-grid">
-            {/* N-Day Velocity Bar Chart */}
+          <div style={{ display: "grid", gridTemplateColumns: "1.6fr 1fr", gap: "20px" }}>
+            {/* 7-Day Velocity Bar Chart */}
             <div className="card" style={{ padding: "24px" }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "18px" }}>
                 <div>
-                  <h3 style={{ margin: 0, fontSize: "16px", color: "#ffffff" }}>{days}-Day Operational Velocity</h3>
+                  <h3 style={{ margin: 0, fontSize: "16px", color: "#ffffff" }}>7-Day Operational Velocity</h3>
                   <p style={{ margin: "4px 0 0", fontSize: "12px", color: "var(--text-secondary)" }}>
-                    Daily workflow events processed across {selectedWorkflowId === "all" ? "all workflows" : "selected workflow"}.
+                    Daily inbound email inquiries processed across active workflows.
                   </p>
                 </div>
                 <span style={{ fontSize: "11px", color: "var(--text-muted)", fontFamily: "var(--font-mono)" }}>
@@ -287,41 +208,24 @@ export default function AnalyticsDashboardPage() {
                 </span>
               </div>
 
-              <div style={{ display: "flex", alignItems: "flex-end", gap: days > 14 ? "4px" : "12px", height: "160px", padding: "10px 0", borderBottom: "1px solid var(--border-subtle)" }}>
-                {data.timeline.map((point, idx) => {
+              <div style={{ display: "flex", alignItems: "flex-end", gap: "14px", height: "160px", padding: "10px 0", borderBottom: "1px solid var(--border-subtle)" }}>
+                {data.timeline.map((point) => {
                   const maxVal = Math.max(...data.timeline.map((t) => t.count), 1);
-                  const heightPct = point.count === 0 ? 4 : Math.max(12, Math.round((point.count / maxVal) * 100));
-                  const showLabel =
-                    days <= 14 ||
-                    idx === 0 ||
-                    idx === data.timeline.length - 1 ||
-                    idx % Math.ceil(data.timeline.length / 7) === 0;
+                  const heightPct = Math.max(12, Math.round((point.count / maxVal) * 100));
                   return (
-                    <div
-                      key={point.date}
-                      title={`${point.date}: ${point.count} runs`}
-                      style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", gap: "6px", height: "100%", justifyContent: "flex-end", minWidth: 0 }}
-                    >
-                      {days <= 14 && (
-                        <span style={{ fontSize: "11px", color: point.count > 0 ? "var(--text-secondary)" : "var(--text-muted)", fontWeight: 600 }}>
-                          {point.count}
-                        </span>
-                      )}
+                    <div key={point.date} style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", gap: "8px", height: "100%", justifyContent: "flex-end" }}>
+                      <span style={{ fontSize: "11px", color: "var(--text-secondary)", fontWeight: 600 }}>{point.count}</span>
                       <div
                         style={{
                           width: "100%",
-                          maxWidth: days > 14 ? "18px" : "36px",
+                          maxWidth: "36px",
                           height: `${heightPct}%`,
-                          borderRadius: "4px 4px 0 0",
-                          background: point.count > 0
-                            ? "linear-gradient(180deg, #6366f1 0%, #312e81 100%)"
-                            : "rgba(255, 255, 255, 0.06)",
-                          border: point.count > 0
-                            ? "1px solid rgba(99,102,241,0.4)"
-                            : "1px solid rgba(255,255,255,0.06)",
+                          borderRadius: "6px 6px 0 0",
+                          background: "linear-gradient(180deg, #6366f1 0%, #312e81 100%)",
+                          border: "1px solid rgba(99,102,241,0.4)",
                         }}
                       />
-                      <span style={{ fontSize: "10px", color: "var(--text-muted)", whiteSpace: "nowrap", visibility: showLabel ? "visible" : "hidden" }}>
+                      <span style={{ fontSize: "10px", color: "var(--text-muted)", whiteSpace: "nowrap" }}>
                         {point.date.slice(5)}
                       </span>
                     </div>
@@ -388,14 +292,14 @@ export default function AnalyticsDashboardPage() {
                 <div className="cache-tier-title">
                   <span>⚡</span> L1 In-Memory Exact Cache
                 </div>
-                <span className="cache-tier-badge l1">Redis</span>
+                <span className="cache-tier-badge l1">~10ms</span>
               </div>
               <div style={{ fontSize: "32px", fontWeight: 700, color: "#ffffff" }}>
                 {data.performance.cache_hits_l1}
                 <small style={{ fontSize: "13px", color: "var(--text-muted)", marginLeft: "8px", fontWeight: 400 }}>hits</small>
               </div>
               <p style={{ margin: 0, fontSize: "12.5px", color: "var(--text-secondary)", lineHeight: 1.6 }}>
-                SHA-256 exact match hash lookups in Redis across Policy Copilot and Workflows.
+                SHA-256 exact match hash lookups in Redis. Bypasses models completely for repeated identical inquiries.
               </p>
             </div>
 
@@ -404,37 +308,35 @@ export default function AnalyticsDashboardPage() {
                 <div className="cache-tier-title">
                   <span>🧠</span> L2 Semantic Vector Cache
                 </div>
-                <span className="cache-tier-badge l2">pgvector</span>
+                <span className="cache-tier-badge l2">~45ms</span>
               </div>
               <div style={{ fontSize: "32px", fontWeight: 700, color: "#ffffff" }}>
                 {data.performance.cache_hits_l2_semantic}
                 <small style={{ fontSize: "13px", color: "var(--text-muted)", marginLeft: "8px", fontWeight: 400 }}>hits</small>
               </div>
               <p style={{ margin: 0, fontSize: "12.5px", color: "var(--text-secondary)", lineHeight: 1.6 }}>
-                768-dim cosine similarity search in PostgreSQL pgvector matching semantic intent.
+                768-dim cosine similarity search in PostgreSQL pgvector. Matches semantic intent across varied phrasing.
               </p>
             </div>
 
             <div className="cache-tier-card">
               <div className="cache-tier-header">
                 <div className="cache-tier-title">
-                  <span>✦</span> Live LLM Evaluations
+                  <span>✦</span> Fresh Frontier AI Inference
                 </div>
-                <span className="cache-tier-badge llm">
-                  {data.performance.avg_llm_latency_ms > 0 ? `${data.performance.avg_llm_latency_ms}ms avg` : "Ready"}
-                </span>
+                <span className="cache-tier-badge llm">~{data.performance.avg_llm_latency_ms}ms</span>
               </div>
               <div style={{ fontSize: "32px", fontWeight: 700, color: "#ffffff" }}>
                 {data.performance.llm_calls}
                 <small style={{ fontSize: "13px", color: "var(--text-muted)", marginLeft: "8px", fontWeight: 400 }}>calls</small>
               </div>
               <p style={{ margin: 0, fontSize: "12.5px", color: "var(--text-secondary)", lineHeight: 1.6 }}>
-                {data.performance.copilot_queries} Copilot queries · {data.performance.workflow_telemetry_runs} Workflow evaluations.
+                Novel inquiries evaluated over policy passages using Gemini 2.5 Flash with Groq Llama 3.3 fallback.
               </p>
             </div>
           </div>
 
-          {/* ── 4. INFRASTRUCTURE, FEEDBACK & KNOWLEDGE STATUS STRIP ──── */}
+          {/* ── 4. INFRASTRUCTURE & KNOWLEDGE STATUS STRIP ────────────── */}
           <div className="card" style={{ padding: "18px 24px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: "20px", flexWrap: "wrap", fontSize: "12.5px" }}>
             <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
               <span style={{ width: "8px", height: "8px", borderRadius: "50%", background: "#10b981", boxShadow: "0 0 6px #10b981" }} />
@@ -443,26 +345,18 @@ export default function AnalyticsDashboardPage() {
             </div>
 
             <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-              <span style={{ color: "var(--text-secondary)" }}>Copilot Rating:</span>
-              <strong style={{ color: data.feedback.satisfaction_pct !== null ? "#34d399" : "var(--text-muted)" }}>
-                {data.feedback.satisfaction_pct !== null
-                  ? `${data.feedback.satisfaction_pct}% helpful (${data.feedback.helpful}👍 / ${data.feedback.unhelpful}👎)`
-                  : "No ratings yet"}
-              </strong>
+              <span style={{ color: "var(--text-secondary)" }}>Workflows:</span>
+              <strong style={{ color: "#ffffff" }}>{data.summary.workflows_count} active webhooks</strong>
             </div>
 
             <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
               <span style={{ color: "var(--text-secondary)" }}>Models:</span>
-              <span style={{ color: "#38bdf8", fontFamily: "var(--font-mono)" }}>
-                {data.models.groq_model} / {data.models.llm_model}
-              </span>
+              <span style={{ color: "#38bdf8", fontFamily: "var(--font-mono)" }}>gemini-2.5-flash / llama-3.3</span>
             </div>
 
             <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-              <span style={{ color: "var(--text-secondary)" }}>Embeddings:</span>
-              <span style={{ color: "#a5b4fc", fontFamily: "var(--font-mono)" }}>
-                {data.models.embedding_model} (768-dim)
-              </span>
+              <span style={{ color: "var(--text-secondary)" }}>Vector Dim:</span>
+              <span style={{ color: "#a5b4fc", fontFamily: "var(--font-mono)" }}>768-dim pgvector</span>
             </div>
           </div>
         </div>

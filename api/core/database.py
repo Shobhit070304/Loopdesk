@@ -1,7 +1,6 @@
 import os
 import json
 import uuid
-import asyncio
 from pathlib import Path
 from contextlib import asynccontextmanager
 import asyncpg
@@ -10,7 +9,6 @@ from core.config import DB_URL, REDIS_URL
 
 async def init_db(app):
     """Initializes Redis and PostgreSQL connections, extensions, tables, and migrations."""
-    app.state.background_tasks = set()
     # 1. Redis Connection (resilient)
     try:
         app.state.redis = redis.from_url(REDIS_URL, decode_responses=True)
@@ -64,12 +62,7 @@ async def init_db(app):
                 content_type TEXT NOT NULL,
                 size_bytes BIGINT NOT NULL,
                 chunk_count INTEGER NOT NULL,
-                status TEXT NOT NULL DEFAULT 'ready',
-                version INTEGER NOT NULL DEFAULT 1,
-                category TEXT NOT NULL DEFAULT 'General',
-                error_message TEXT,
-                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
             );
         """)
         await conn.execute("""
@@ -83,10 +76,7 @@ async def init_db(app):
                 query_text TEXT NOT NULL,
                 embedding vector(768) NOT NULL,
                 response TEXT NOT NULL,
-                workspace_id TEXT,
-                scope TEXT NOT NULL DEFAULT 'ask',
-                doc_ids TEXT[],
-                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                workspace_id TEXT
             )
         """)
         await conn.execute("""
@@ -108,11 +98,6 @@ async def init_db(app):
                 action_url TEXT,
                 execution_mode VARCHAR(20) DEFAULT 'manual',
                 require_approval BOOLEAN DEFAULT TRUE,
-                confidence_threshold DOUBLE PRECISION NOT NULL DEFAULT 0.85,
-                document_category TEXT,
-                require_webhook_signature BOOLEAN NOT NULL DEFAULT FALSE,
-                outbound_signing_secret TEXT,
-                action_config JSONB NOT NULL DEFAULT '{}'::jsonb,
                 webhook_token VARCHAR(64) UNIQUE,
                 webhook_secret VARCHAR(64),
                 webhook_enabled BOOLEAN DEFAULT TRUE,
@@ -134,8 +119,6 @@ async def init_db(app):
                 status VARCHAR(50) DEFAULT 'pending_review',
                 source VARCHAR(50) DEFAULT 'inbound_webhook',
                 idempotency_key VARCHAR(255),
-                review_notes TEXT,
-                rejection_reason TEXT,
                 reviewed_at TIMESTAMP WITH TIME ZONE,
                 reviewed_by VARCHAR(255),
                 executed_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
@@ -151,12 +134,10 @@ async def init_db(app):
         await conn.execute("""
             CREATE TABLE IF NOT EXISTS users (
                 id SERIAL PRIMARY KEY,
-                google_sub VARCHAR(255) UNIQUE,
-                user_sub VARCHAR(255) UNIQUE,
+                google_sub VARCHAR(255) UNIQUE NOT NULL,
                 email VARCHAR(255) UNIQUE NOT NULL,
                 name VARCHAR(255),
                 picture TEXT,
-                password_hash TEXT,
                 created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
                 last_login_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
             );
@@ -168,28 +149,21 @@ async def init_db(app):
             CREATE INDEX IF NOT EXISTS idx_users_google_sub ON users(google_sub);
         """)
 
-        # Run SQL migration scripts if present
-        migrations_dir = Path(__file__).parent.parent / "migrations"
-        if migrations_dir.exists():
+        # Run SQL migration script if present
+        migration_path = Path(__file__).parent.parent / "migrations" / "001_customer_workspace.sql"
+        if migration_path.exists():
             await conn.execute("""
                 CREATE TABLE IF NOT EXISTS schema_migrations (
                     version VARCHAR(100) PRIMARY KEY,
                     applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
                 )
             """)
-            for migration_version in ("001_customer_workspace", "002_saas_core_features", "003_teams_workflows_review"):
-                migration_path = migrations_dir / f"{migration_version}.sql"
-                if migration_path.exists():
-                    migration_applied = await conn.fetchval(
-                        "SELECT 1 FROM schema_migrations WHERE version = $1",
-                        migration_version,
-                    )
-                    if not migration_applied:
-                        await conn.execute(migration_path.read_text(encoding="utf-8"))
+            migration_applied = await conn.fetchval("SELECT 1 FROM schema_migrations WHERE version = '001_customer_workspace'")
+            if not migration_applied:
+                await conn.execute(migration_path.read_text(encoding="utf-8"))
 
-        # Seed Demo Workspace Data if missing & backfill demo embeddings when available
+        # Seed Demo Workspace Data if missing
         await _seed_demo_workspace(conn)
-        await _backfill_demo_embeddings(conn)
 
 
 async def _seed_demo_workspace(conn):
@@ -272,34 +246,8 @@ async def _seed_demo_workspace(conn):
     """, wf_id)
 
 
-async def _backfill_demo_embeddings(conn):
-    """Generates missing vector embeddings for seeded demo policy chunks when an API key is available."""
-    if not (os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")):
-        return
-    try:
-        missing_rows = await conn.fetch("""
-            SELECT id, content FROM documents
-            WHERE workspace_id = 'demo-operator-101' AND embedding IS NULL
-            ORDER BY id ASC
-        """)
-        if not missing_rows:
-            return
-        from services.ai import generate_embeddings_batch
-        embeddings = await generate_embeddings_batch([row["content"] for row in missing_rows])
-        for row, emb in zip(missing_rows, embeddings):
-            vec_str = "[" + ",".join(map(str, emb.values)) + "]"
-            await conn.execute("UPDATE documents SET embedding = $1::vector WHERE id = $2", vec_str, row["id"])
-    except Exception as err:
-        print(f"[STARTUP WARNING] Demo embedding backfill skipped: {err}")
-
-
 async def close_db(app):
-    """Closes background tasks, PostgreSQL connection pool, and Redis client gracefully."""
-    tasks = list(getattr(app.state, "background_tasks", set()) or [])
-    for task in tasks:
-        task.cancel()
-    if tasks:
-        await asyncio.gather(*tasks, return_exceptions=True)
+    """Closes PostgreSQL connection pool and Redis client gracefully."""
     if getattr(app.state, "pool", None):
         await app.state.pool.close()
     if getattr(app.state, "redis", None):

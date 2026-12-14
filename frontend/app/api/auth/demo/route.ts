@@ -2,10 +2,6 @@ import { NextResponse } from "next/server";
 import { createSessionToken, SESSION_COOKIE } from "@/lib/auth";
 
 export async function POST() {
-  if (process.env.ALLOW_DEMO_LOGIN === "false") {
-    return NextResponse.json({ detail: "Demo mode is disabled in this environment." }, { status: 403 });
-  }
-
   const demoUser = {
     sub: "demo-operator-101",
     email: "demo@loopdesk.io",
