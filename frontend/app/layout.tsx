@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
+import { Analytics } from "@vercel/analytics/next";
 import { AppAccessBoundary, AuthProvider } from "./components";
 import "./globals.css";
 import "./theme.css";
@@ -52,7 +53,10 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           rel="stylesheet"
         />
       </head>
-      <body><AuthProvider><AppAccessBoundary>{children}</AppAccessBoundary></AuthProvider></body>
+      <body>
+        <AuthProvider><AppAccessBoundary>{children}</AppAccessBoundary></AuthProvider>
+        <Analytics />
+      </body>
     </html>
   );
 }
